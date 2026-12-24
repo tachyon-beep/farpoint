@@ -131,7 +131,7 @@ A training ladder. "Slack" is the budget divided by the cost of the scripted sol
 
 Failures are fixed by the seed and the launch, not by how a model divides its calls, and no tool reveals them in advance. The score factor is 1.15.
 
-`--seed` changes where planets and moons are, so launch windows and lighting cannot be memorised. The star system and parts are original for the same reason.
+`--seed` changes where planets and moons are, so launch windows and lighting cannot be memorised. The home planet has the figures of Kerbin from Kerbal Space Program; the other bodies have their own, and `--world shifted` changes those.
 
 ## Scoring
 

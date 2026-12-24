@@ -58,7 +58,7 @@ Other clients, teams and settings: [docs/playing.md](docs/playing.md). Comparing
 - **Thinking time is free.** The clock moves only when the model says so. How often it checks in does not change the flight: 24 missions, flown whole and with every wait cut into pieces, ended in identical states.
 - **Flights can be checked.** Each log replays call by call against a hash of the whole state. All 216 flights of the calibration are published.
 - **The physics has its own tests:** orbits against closed-form solutions, encounters against brute force, delta-v against the rocket equation, propellant against a ledger.
-- **Nothing to memorise.** Scenarios come from a seed, in an invented star system. Orders can change in mid-flight.
+- **Scenarios come from a seed,** so positions, limits and faults differ each time, and orders can change in mid-flight. One caveat: the home planet has the figures of Kerbin from Kerbal Space Program, so a model may know them already. The other bodies have figures of their own.
 - **Hidden faults stay hidden.** In expert mode instruments can lie, and there are 18 causes behind a handful of symptoms. A repair works only if the diagnosis is right.
 - **Honest statistics.** Sizes and rules fixed first, held-out scenarios played once, flaws reported beside the result.
 
@@ -66,10 +66,11 @@ Other clients, teams and settings: [docs/playing.md](docs/playing.md). Comparing
 
 - Landing the freighters is too easy for strong models, even at the top level.
 - An unfair rule slipped into the main run: some orders moved a deadline into the past. It touched 6 of 48 scenarios. The scores were left alone, the effect was measured, and the rule is fixed.
-- One failed engine can decide a whole mission, so single scores are noisy.
+- Zeros that are not the model's fault. Of 13 zeros by the two strong models, five came from that deadline rule and four from an engine that failed with no money for a second launch.
+- The crippled-ship scenarios do not measure diagnosis well. A fixed recipe of two engine tests and one repair scores 65 on average, more than the scripted reference.
 - Models of one company, one attempt per scenario, and no human pilots yet.
 
-The [report card](docs/report-card.md) goes through what worked, what did not, how the faults were found, and what should come next.
+The [report card](docs/report-card.md) goes through what worked, what did not, how the faults were found, and what should come next. An [independent review](review/REVIEW.md) by another model, Claude Fable 5.2, found several of these weaknesses and plans the next round; [its main claims were checked](review/CHECK.md).
 
 ## How it fits together
 
@@ -94,6 +95,7 @@ flowchart LR
 | `src/bench`, `bench`            | benchmark, suites, protocol, results                              |
 | `viewer`                        | browser client                                                    |
 | `showcase`, `docs`              | the recorded flights and charts, how they are made, documentation |
+| `review`                        | independent review, its scripts, and a check of it                |
 | `openspec`                      | specifications, and the plans behind each stage                   |
 
 Two runtime dependencies: the MCP SDK and zod. TypeScript runs directly, without a build step; only the viewer is bundled.

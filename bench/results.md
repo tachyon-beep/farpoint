@@ -57,5 +57,5 @@ No difference is established, and no equality either (one agent minus divided te
 - The scenarios separate a strong from a weak model by a wide margin and with few missions.
 - They do not separate two strong models with 24 missions.
 - `convoy` is too easy for strong models even at level 5. `stricken` separates models least.
-- `tanker` and `shield` depend much on whether a single engine fails, so a few zeros move their means.
+- A few zeros move the means of `tanker` and `shield`. In the held-out run five of the six zeros of gpt-6.2-sol there came from the moved deadline and one from a failed engine; in the screening, engine failures were the main cause.
 - Three models of one maker, one effort setting, one attempt per instance.
