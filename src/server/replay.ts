@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type LogLine, Session } from './session.ts';
+import { LOG_VERSION, type LogLine, Session } from './session.ts';
 
 export interface ReplayResult {
   calls: number;
@@ -17,6 +17,10 @@ export function replay(file: string): ReplayResult {
       .map((l) => JSON.parse(l)),
     head = lines[0];
   if (!head?.header) throw new Error('Not a Farpoint log: missing header line.');
+  if (head.version !== LOG_VERSION)
+    throw new Error(
+      `This log has format version ${head.version}; this program replays version ${LOG_VERSION} only. Use the release that wrote it.`,
+    );
   const s = new Session({ mission: head.mission, assist: head.assist, seed: head.seed, realism: head.realism });
   s.designs = head.designs ?? [];
   let diverged: number | null = null,

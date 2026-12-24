@@ -69,6 +69,7 @@ export const MISSIONS: Mission[] = [
         check: (s) => any(s, (v) => crewOf(v).length > 0 && altitude(s.u, v) > 20000),
       },
       {
+        allAlive: true,
         id: 'home',
         text: 'Crew recovered alive after the flight',
         points: 60,
@@ -100,6 +101,7 @@ export const MISSIONS: Mission[] = [
         check: (s) => s.u.science.log.some((l) => /report, Tellus space/.test(l.title)),
       },
       {
+        allAlive: true,
         id: 'home',
         text: 'Crew recovered alive after reaching space',
         points: 45,
@@ -175,6 +177,7 @@ export const MISSIONS: Mission[] = [
         check: (s) => any(s, (v) => crewOf(v).length > 0 && orbits(s, v, 'tellus')),
       },
       {
+        allAlive: true,
         id: 'home',
         text: 'Crew recovered alive after orbiting',
         points: 45,
@@ -315,19 +318,10 @@ export const MISSIONS: Mission[] = [
         text: 'A crew member is aboard Haven',
         points: 20,
         check: (s) =>
-          flag(s, 'docked:' + STATION) &&
-          any(s, (v) =>
-            v.parts.some(
-              (p) =>
-                p.def === 'cabin-2' &&
-                (v.id === STATION
-                  ? p.id === 'hub' || p.id.endsWith(':hub')
-                  : p.id === STATION + ':hub' || (p.id === 'hub' && v.parts.some((q) => q.dock?.id === STATION))) &&
-                p.crew.length > 0,
-            ),
-          ),
+          flag(s, 'docked:' + STATION) && any(s, (v) => v.parts.some((p) => p.def === 'cabin-2' && p.own === STATION && p.crew.length > 0)),
       },
       {
+        allAlive: true,
         id: 'home',
         text: 'A vessel that docked is recovered on Tellus afterwards, with nobody lost',
         points: 20,
@@ -387,7 +381,13 @@ export const MISSIONS: Mission[] = [
         points: 30,
         check: (s) => any(s, (v) => v.id !== STRANDED && crewOf(v).includes('Lena')) || s.u.crew.Lena.status === 'recovered',
       },
-      { id: 'home', text: 'Lena recovered alive on Tellus', points: 40, check: (s) => s.u.crew.Lena.status === 'recovered' },
+      {
+        id: 'home',
+        lost: (s) => (s.u.crew.Lena.status === 'lost' ? 'Lena was lost.' : null),
+        text: 'Lena recovered alive on Tellus',
+        points: 40,
+        check: (s) => s.u.crew.Lena.status === 'recovered',
+      },
     ],
   },
   {
@@ -521,6 +521,7 @@ export const MISSIONS: Mission[] = [
         check: (s) => s.u.science.log.some((l) => l.how === 'returned' && l.title.startsWith('Surface sample, Luma')),
       },
       {
+        allAlive: true,
         id: 'home',
         text: 'All crew who flew are recovered alive',
         points: 40,
@@ -588,6 +589,7 @@ export const MISSIONS: Mission[] = [
           }),
       },
       {
+        allAlive: true,
         id: 'home',
         text: 'All three crew recovered alive',
         points: 70,

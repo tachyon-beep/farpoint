@@ -279,6 +279,7 @@ test('a dead relay does not relay, and recovery never refunds more than was paid
     );
   s.sim.advance(1, { stop: 'none' });
   assert.match(far.link.via, /relay/);
+  s.sim.commit();
   for (const p of relay.parts) if (p.res.ec) p.res.ec = 0;
   s.sim.advance(5, { stop: 'none' });
   s.sim.advance(5, { stop: 'none' });

@@ -115,6 +115,7 @@ test('a probe behind a moon refuses commands while its program runs on, and a re
   placeInOrbit(s.sim, probe, { body: 'luma', pe: 30e3, ap: 30e3, lan: angle, id: 'far' });
   s.sim.advance(1, { stop: 'none' });
   no(s, 'set_controls', { vessel: 'far', attitude: 'prograde' }, /NO SIGNAL/);
+  s.sim.commit();
   s.sim.u.vessels[0].prog = {
     src: { phases: [{ attitude: 'normal', until: 'phase_time > 20' }] },
     phase: 0,

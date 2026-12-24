@@ -1,5 +1,6 @@
 import type { Realism } from '../core/environment.ts';
 import { campaignStep, funds } from './campaign.ts';
+import type { Objective } from './types.ts';
 import type { Sim } from '../core/sim.ts';
 import { missionById } from './library.ts';
 
@@ -25,6 +26,14 @@ export function track(s: Sim, now = false): void {
     s.event(null, 'mission_failed', 'The mission deadline has passed; no further objectives can be scored.', true);
   }
   if (m.failed) return;
+  for (const o of def.objectives) {
+    if (o.id in m.done || (m.out && o.id in m.out)) continue;
+    const why = outOfReach(s, o);
+    if (why) {
+      (m.out ??= {})[o.id] = why;
+      s.event(null, 'objective_lost', `Objective out of reach: ${o.text}. ${why}`, false);
+    }
+  }
   for (const o of def.objectives)
     if (!(o.id in m.done) && o.check(s)) {
       m.done[o.id] = s.u.ut;
@@ -32,6 +41,15 @@ export function track(s: Sim, now = false): void {
       s.event(null, 'objective', `Objective complete: ${o.text} (+${o.points}).`, false);
       if (all) s.event(null, 'mission_complete', 'All objectives complete. Call finish_mission for the final report.', true);
     }
+}
+
+/** Declared conditions only; an objective that is merely unlikely is not reported. */
+function outOfReach(s: Sim, o: Objective): string | null {
+  const lost = o.allAlive && Object.values(s.u.crew).find((c) => c.status === 'lost');
+  if (lost) return `It needs everyone alive, and ${lost.name} was lost.`;
+  if (o.target && !s.u.vessels.some((v) => v.id === o.target || v.parts.some((p) => p.tag === o.target)))
+    return `Vessel '${o.target}' no longer exists.`;
+  return o.lost?.(s) ?? null;
 }
 
 export interface Report {
@@ -42,7 +60,7 @@ export interface Report {
   finished: boolean;
   score: number;
   adjustedScore: number;
-  objectives: { id: string; text: string; points: number; done: boolean; ut: number | null }[];
+  objectives: { id: string; text: string; points: number; done: boolean; ut: number | null; out_of_reach?: string }[];
   objectivePoints: number;
   efficiency: { cost: number; time: number };
   crewLost: string[];
@@ -69,7 +87,14 @@ export function report(s: Sim): Report {
   const u = s.u,
     m = u.mission,
     def = missionById(m.id)!,
-    objectives = def.objectives.map((o) => ({ id: o.id, text: o.text, points: o.points, done: o.id in m.done, ut: m.done[o.id] ?? null }));
+    objectives = def.objectives.map((o) => ({
+      id: o.id,
+      text: o.text,
+      points: o.points,
+      done: o.id in m.done,
+      ut: m.done[o.id] ?? null,
+      ...(m.out?.[o.id] ? { out_of_reach: m.out[o.id] } : {}),
+    }));
   const pts = objectives.reduce((n, o) => n + (o.done ? o.points : 0), 0),
     max = objectives.reduce((n, o) => n + o.points, 0) || 1,
     all = objectives.length > 0 && objectives.every((o) => o.done);

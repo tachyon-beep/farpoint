@@ -47,6 +47,8 @@ const BY_RADIO = new Set([
   'transfer_resource',
   'remove_nodes',
 ]);
+/** Raised whenever the same calls no longer lead to the same state. */
+export const LOG_VERSION = 2;
 export interface LogLine {
   n: number;
   tool: string;
@@ -157,7 +159,16 @@ export class Session {
     if (this.dir) {
       mkdirSync(this.dir, { recursive: true });
       this.logFile = join(this.dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${mission}.jsonl`);
-      this.write({ header: true, version: 1, mission, assist, seed, realism, designs: this.designs, started: new Date().toISOString() });
+      this.write({
+        header: true,
+        version: LOG_VERSION,
+        mission,
+        assist,
+        seed,
+        realism,
+        designs: this.designs,
+        started: new Date().toISOString(),
+      });
     }
   }
   restore(json: string): void {
@@ -220,7 +231,8 @@ export class Session {
     const file = this.logFile,
       sim = this.sim,
       mutates = !tool?.reads;
-    const save = mutates && tool ? { u: structuredClone(sim.u), designs: this.designs, messages: [...this.messages], sim } : null;
+    const undo = mutates && tool ? sim.save() : null,
+      before = { designs: this.designs, messages: [...this.messages] };
     let res: Result,
       ran = false;
     try {
@@ -246,21 +258,21 @@ export class Session {
         );
       ran = true;
       this.role = client.role;
+      const acts = mutates && name !== 'advance' && !(tool.inert?.(parsed.data) ?? false);
+      if (acts) sim.commit();
       const late = BY_RADIO.has(name) ? this.sendLater(name, parsed.data) : null,
         out = late ?? tool.run(this, parsed.data, client);
-      if (mutates && name !== 'advance' && !this.sim.u.mission.finished) track(this.sim, true);
+      if (acts && !this.sim.u.mission.finished) track(this.sim, true);
       if (out && typeof out === 'object' && 'png' in out) {
         const { png, ...rest } = out as { png: Buffer };
         res = { ok: true, text: JSON.stringify(rest, tidy), data: rest, image: png };
       } else res = typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: JSON.stringify(out, tidy), data: out };
     } catch (e) {
       // Undo partial changes so a failed call never alters the simulation.
-      if (save && ran) {
-        this.sim = save.sim;
-        this.sim.u = save.u;
-        this.sim.reset();
-        this.designs = save.designs;
-        this.messages = save.messages;
+      if (undo && ran) {
+        this.sim = sim;
+        undo();
+        Object.assign(this, before);
       }
       this.errors++;
       client.errors++;

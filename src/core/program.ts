@@ -136,3 +136,21 @@ export function lint(p: Program, v: Vessel, assist = 'full'): string[] {
   });
   return errs;
 }
+
+/** Remarks on a valid program that would probably go wrong. */
+export function cautions(p: Program, v: Vessel): string[] {
+  if (!v.strict) return [];
+  const few = v.parts.filter((q) => def(q).engine?.ignitions !== undefined && def(q).engine!.fuel !== 'solid'),
+    out: string[] = [];
+  if (!few.length) return out;
+  p.phases.forEach((x, i) => {
+    // A lower clamp bound of zero or a zero branch can switch the engine off and on many times within one phase.
+    if (typeof x.throttle === 'string' && /,\s*0(\.0*)?\s*,[^,()]*\)\s*$|[?:]\s*0(\.0*)?\s*(:|\)|$)/.test(x.throttle))
+      out.push(
+        `phases[${i}]${x.name ? ` (${x.name})` : ''}: this throttle can fall to 0 and rise again, and every restart uses an ignition. Left: ${few
+          .map((q) => `${q.id} ${def(q).engine!.ignitions! - (q.starts ?? 0)}`)
+          .join(', ')}. A lower bound of 0.01 keeps the engine at its minimum thrust instead.`,
+      );
+  });
+  return out;
+}

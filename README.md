@@ -12,6 +12,7 @@ Needs Node 24 or newer.
 npm install
 npm test                 # physics, tools, MCP, replay, all reference missions
 npm run reference        # scripted solutions, one line per mission
+npm run test:splits      # slow: results must not depend on how often a caller checks in
 npm run serve            # viewer at http://localhost:8420, MCP at /mcp
 ```
 
@@ -114,7 +115,7 @@ Out of 100: 85 for objectives, 10 for cost and 5 for time against par once every
 
 ## Logs and replay
 
-Every session writes a JSONL log with the state hash after each call. `node src/cli.ts replay <log>` flies it again and checks every hash. Results are reproducible on the same Node version.
+Every session writes a JSONL log with the state hash after each call. `node src/cli.ts replay <log>` flies it again and checks every hash. Results are reproducible on the same Node version, and do not depend on how waiting is divided between `advance` calls. Logs from older releases are refused, because the same calls now lead to slightly different states.
 
 ## What is simulated
 

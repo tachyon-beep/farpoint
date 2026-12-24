@@ -85,6 +85,7 @@ AIRLESS LANDING: lower periapsis so the path meets the ground, hold surface_retr
  {"name":"brake","attitude":"surface_retrograde","throttle":"clamp(1-(stop_agl-60)/(60+0.12*agl),0,1)","until":"surface_speed < 12 || agl < 40"},
  {"name":"final","attitude":"surface_retrograde","throttle":"clamp((gravity + (-vertical_speed - clamp(agl*0.13,1,12))*1.4)/(max_thrust/mass),0,1)","until":"landed == 1"},
  {"name":"stop","throttle":0}]}
+In realistic mode a throttle that keeps touching 0 uses up ignitions: bring a descent engine whose minimum thrust is below the vessel's weight there, and use 0.01 instead of 0 as the lower bound.
 Touchdown limits: legs 10-13 m/s vertical, bare engines and tanks 6-7 m/s. Tipping depends on leg spread, slope and sideways speed.`,
   docking:
     () => `RENDEZVOUS: 1. Launch time matters little for co-planar targets. For inclined ones set_target on the pad: get_status then gives launch_into_plane times and headings; or fix the plane later with plan_maneuver match_plane. 2. set_target {target, port}. 3. plan_rendezvous (within limits the arrival time), execute_node; get_status shows target.closest_approach. 4. Near closest approach set attitude target_retrograde and thrust until target_speed is near 0 (autopilot match does this at full assist). 5. Close in legs of a few m/s, cancelling again, until within ~100 m.

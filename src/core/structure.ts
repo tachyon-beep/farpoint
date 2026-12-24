@@ -1,14 +1,19 @@
 import { type V3, add, cross, dot, len, norm, qaxis, qconj, qmul, qnorm, qrot, scale, sub } from './vec.ts';
 import { surfaceHeight, surfaceNormal, terrain, toFixed, toInertial } from './bodies.ts';
-import type { Universe, Vessel, VPart, Craft } from './types.ts';
-import { reach, crewOf, def, dropped, hasProbe, massProps, subtree, topo } from './vessel.ts';
+import type { Member, Universe, Vessel, VPart, Craft } from './types.ts';
+import { visit, reach, crewOf, def, dropped, hasProbe, massProps, subtree, topo } from './vessel.ts';
 import { airspeed, bodyOf, noseOf, portPose, portSide } from './telemetry.ts';
 import type { Sim } from './sim.ts';
 
 export function newVessel(u: Universe, craft: Craft, name: string, kind: Vessel['kind'], body: string, id?: string): Vessel {
+  const own = id ?? `v${u.nextId++}`;
+  for (const p of craft.parts) {
+    p.own ??= own;
+    p.was ??= p.id;
+  }
   return {
     ...craft,
-    id: id ?? `v${u.nextId++}`,
+    id: own,
     name,
     kind,
     body,
@@ -68,6 +73,8 @@ function regroup(sim: Sim, v: Vessel, groups: VPart[][], kick: number): Vessel[]
     com0 = massProps(v).com,
     up = norm(v.r);
   groups.sort((a, b) => rank(b) - rank(a) || b.length - a.length);
+  const lead = v.id,
+    members = v.members && membersOf(v);
   const stages = v.stages,
     lines = v.fuelLines,
     out: Vessel[] = [];
@@ -125,6 +132,8 @@ function regroup(sim: Sim, v: Vessel, groups: VPart[][], kick: number): Vessel[]
   normalise(v);
   v.settled = false;
   sim.touch(v);
+  if (members) identify(sim, [v, ...out], lead, members);
+  else for (const n of out) for (const p of n.parts) p.own = n.id;
   const airborne = len(r0) - bodyOf(u, v).radius < (bodyOf(u, v).atm?.height ?? 0);
   for (const n of out) {
     // Wreckage in air or on the ground plays no further part.
@@ -335,7 +344,7 @@ export function contact(sim: Sim, v: Vessel): void {
     if (v.ap) {
       v.ap = null;
     }
-    if (!v.visited.includes(b.id + ':landed')) v.visited.push(b.id + ':landed');
+    visit(v, b.id + ':landed');
     reach(u, v, b.id + ':landed');
     sim.touch(v);
     sim.pin(v);
@@ -350,78 +359,126 @@ export function contact(sim: Sim, v: Vessel): void {
   }
 }
 
+const ref = (p: VPart): string => `${p.own}|${p.was}`;
+/** Records of all vessels in an assembly, with the leading one brought up to date. */
+function membersOf(v: Vessel): Record<string, Member> {
+  const name = new Map(v.parts.map((p) => [p.id, ref(p)])),
+    known = (l: string[]): string[] => l.flatMap((id) => name.get(id) ?? []);
+  return {
+    ...v.members,
+    [v.id]: {
+      name: v.name,
+      launched: v.launched,
+      visited: [...v.visited],
+      stages: v.stages.map(known),
+      fuelLines: v.fuelLines.map((l) => known(l) as [string, string]).filter((l) => l.length === 2),
+    },
+  };
+}
+/** Gives part ids that are unique in the vessel, preferring the names of the leading vessel's own parts. */
+function rename(parts: VPart[], first: string, taken = new Set<string>()): Map<string, string> {
+  const to = new Map<string, string>();
+  for (const p of [...parts].sort((a, b) => Number(b.own === first) - Number(a.own === first))) {
+    let id = taken.has(p.was!) ? `${p.own}:${p.was}` : p.was!;
+    while (taken.has(id)) id += "'";
+    taken.add(id);
+    to.set(p.id, id);
+  }
+  for (const p of parts) {
+    if (p.parent) p.parent = to.get(p.parent) ?? p.parent;
+    if (p.dock) p.dock.other = to.get(p.dock.other) ?? p.dock.other;
+  }
+  for (const p of parts) p.id = to.get(p.id)!;
+  return to;
+}
+/** After an assembly came apart, returns to each piece the identity of the vessel its parts belong to. */
+function identify(sim: Sim, pieces: Vessel[], lead: string, members: Record<string, Member>): void {
+  const u = sim.u,
+    free = new Set(Object.keys(members));
+  // The leading vessel's identity goes to the best piece that still holds parts of it.
+  const heir = pieces.find((x) => x.parts.some((p) => p.own === lead));
+  for (const x of pieces) {
+    const weight = new Map<string, number>();
+    for (const p of x.parts) weight.set(p.own!, (weight.get(p.own!) ?? 0) + def(p).mass);
+    const mine = [...weight].filter(([id]) => free.has(id) && (id !== lead || x === heir)).sort((a, b) => b[1] - a[1]),
+      id = x === heir ? lead : mine[0]?.[0];
+    sim.touch(x);
+    if (id === undefined) {
+      // A fragment without any vessel's identity is a vessel of its own.
+      for (const p of x.parts) p.own = x.id;
+    } else {
+      const m = members[id];
+      Object.assign(x, { id, name: m.name, launched: m.launched, visited: [...m.visited] });
+      for (const p of x.parts) if (!free.has(p.own!) || (p.own === lead && x !== heir)) p.own = id;
+    }
+    const inside = new Set(x.parts.map((p) => p.own!));
+    x.members = inside.size > 1 ? Object.fromEntries([...inside].filter((k) => members[k]).map((k) => [k, members[k]])) : undefined;
+    if (!x.members) delete x.members;
+    rename(x.parts, x.id);
+    if (id !== undefined) {
+      const at = new Map(x.parts.map((p) => [ref(p), p.id])),
+        here = (l: string[]): string[] => l.flatMap((k) => at.get(k) ?? []);
+      x.stages = members[id].stages.map(here).filter((l) => l.length);
+      x.fuelLines = [...inside]
+        .flatMap((k) => members[k]?.fuelLines ?? [])
+        .map((l) => here(l) as [string, string])
+        .filter((l) => l.length === 2);
+    }
+    x.rev++;
+    for (const k of inside) free.delete(k);
+    for (const p of x.parts) for (const c of p.crew) if (u.crew[c]) u.crew[c].vessel = x.id;
+    sim.touch(x);
+  }
+}
+
 /** Merges vessel b into a at the given ports. */
 export function dock(sim: Sim, a: Vessel, pa: string, b: Vessel, pb: string): void {
   const u = sim.u,
     sa = portSide(a, pa),
     sb = portSide(b, pb),
     ma = massProps(a),
-    mb = massProps(b);
-  const A = topo(a).byId.get(pa)!,
-    taken = new Set(a.parts.map((p) => p.id)),
-    name = (id: string): string => (clash ? `${b.id}:${id}` : id);
-  const clash = b.parts.some((p) => taken.has(p.id)),
-    kind = b.kind;
-  const M = ma.m + mb.m,
-    vel = scale(add(scale(a.v, ma.m), scale(b.v, mb.m)), 1 / M);
+    mb = massProps(b),
+    A = topo(a).byId.get(pa)!,
+    B = b.parts.find((p) => p.id === pb)!,
+    M = ma.m + mb.m,
+    vel = scale(add(scale(a.v, ma.m), scale(b.v, mb.m)), 1 / M),
+    members = { ...membersOf(a), ...membersOf(b) };
   if (sa === sb) flipParts(b.parts);
-  const B = b.parts.find((p) => p.id === pb)!;
   const zFace = A.pos[2] + (sa * def(A).h) / 2,
     shift: V3 = [A.pos[0] - B.pos[0], A.pos[1] - B.pos[1], zFace + (sa * def(B).h) / 2 - B.pos[2]];
-  const saved = { stages: b.stages.map((s) => s.map(name)), fuelLines: b.fuelLines.map(([x, y]): [string, string] => [name(x), name(y)]) };
-  const byId = new Map(b.parts.map((p) => [p.id, p]));
   // Re-root the visitor at its port.
+  const byId = new Map(b.parts.map((p) => [p.id, p]));
   let cur: VPart | undefined = B,
-    prev = pa,
-    prevAt: VPart['at'] = sa > 0 ? 'top' : 'bottom',
-    first = true;
+    prev: string | null = null,
+    prevAt: VPart['at'] = sa > 0 ? 'top' : 'bottom';
   while (cur) {
     const next: VPart | undefined = cur.parent ? byId.get(cur.parent) : undefined,
       at: VPart['at'] = cur.at;
-    cur.parent = first ? pa : name(prev);
+    cur.parent = prev;
     cur.at = prevAt;
     prevAt = at;
     prev = cur.id;
-    first = false;
-    cur.used = cur.used;
     cur.cool = undefined;
-    (cur as VPart & { moved?: boolean }).moved = true;
     cur = next;
   }
+  const to = rename(b.parts, b.id, new Set(a.parts.map((p) => p.id)));
+  B.parent = pa;
   for (const p of b.parts) {
-    const m = p as VPart & { moved?: boolean };
-    if (!m.moved && p.parent) p.parent = name(p.parent);
-    delete m.moved;
-    if (p.dock) {
-      p.dock.other = name(p.dock.other);
-      p.dock.stages = p.dock.stages.map((s) => s.map(name));
-      p.dock.fuelLines = p.dock.fuelLines.map(([x, y]) => [name(x), name(y)]);
-    }
     // Visiting engines stay off until commanded.
     if (def(p).engine && def(p).engine!.fuel !== 'solid') p.on = false;
-    p.id = name(p.id);
     p.pos = add(p.pos, shift);
   }
-  A.dock = {
-    other: name(pb),
-    name: b.name,
-    id: b.id,
-    kind,
-    launched: b.launched,
-    visited: [...b.visited],
-    hostVisited: [...a.visited],
-    ...saved,
-  };
-  const com0 = ma.com;
+  A.dock = { other: B.id };
+  a.members = members;
   a.parts.push(...b.parts);
   a.rev++;
-  a.fuelLines.push(...saved.fuelLines);
-  a.r = add(a.r, qrot(a.q, sub(massProps(a).com, com0)));
+  a.fuelLines.push(...b.fuelLines.map(([x, y]): [string, string] => [to.get(x)!, to.get(y)!]));
+  a.r = add(a.r, qrot(a.q, sub(massProps(a).com, ma.com)));
   a.v = vel;
   a.w = [0, 0, 0];
   a.push = null;
   b.push = null;
-  if (a.kind === 'debris') a.kind = kind;
+  if (a.kind === 'debris') a.kind = b.kind;
   for (const p of b.parts) for (const c of p.crew) if (u.crew[c]) u.crew[c].vessel = a.id;
   if (a.ap?.kind === 'dock' || a.ap?.kind === 'rendezvous') a.ap = null;
   if (a.target?.id === b.id) a.target = null;
@@ -436,85 +493,24 @@ export function dock(sim: Sim, a: Vessel, pa: string, b: Vessel, pb: string): vo
   sim.event(a, 'docked', `${b.name} (${b.id}) docked to ${a.name} (${a.id}) and is now part of ${a.id}.`, true);
 }
 
+/** Opens a docked port. Returns the vessel that leaves. */
 export function undock(sim: Sim, v: Vessel, port: string): Vessel {
   const p = topo(v).byId.get(port)!,
-    d = p.dock!,
-    u = sim.u,
-    hostId = v.id,
-    hostName = v.name,
-    hostLaunched = v.launched,
-    hostSeen = [...v.visited],
-    group = subtree(v, p.parent === d.other ? p.id : d.other),
-    inGroup = new Set(group),
-    rest = v.parts.filter((x) => !inGroup.has(x));
-  // In a chain, the outer record that joins this cluster to the rest must afterwards describe the part that stays.
-  const outer =
-    p.parent === d.other ? v.parts.find((x) => x.dock && x !== p && subtree(v, x.dock.other).some((y) => y.id === d.other)) : undefined;
+    other = topo(v).byId.get(p.dock!.other)!,
+    lead = v.id,
+    group = subtree(v, p.parent === other.id ? p.id : other.id),
+    inGroup = new Set(group);
   delete p.dock;
-  const other = topo(v).byId.get(d.other)!;
   p.cool = other.cool = sim.u.ut + 90;
-  const [n] = regroup(sim, v, [rest, group], 0.4);
-  // Each half gets back the id and name it had before docking, whichever object holds it.
-  let visitor = n.parts.some((x) => x.id === d.other) ? n : v,
-    host = visitor === n ? v : n;
-  if (outer?.dock) {
-    // The recorded host leaves while the visitor stays with the larger assembly: swap the two records.
-    const stay = {
-      name: d.name,
-      id: d.id,
-      stages: d.stages,
-      fuelLines: d.fuelLines,
-      launched: d.launched,
-      visited: d.visited,
-      hostVisited: d.hostVisited,
-    };
-    Object.assign(d, {
-      name: outer.dock.name,
-      id: outer.dock.id,
-      stages: outer.dock.stages,
-      fuelLines: outer.dock.fuelLines,
-      launched: outer.dock.launched,
-      visited: outer.dock.visited,
-      hostVisited: outer.dock.hostVisited,
-    });
-    Object.assign(outer.dock, stay);
-    [visitor, host] = [host, visitor];
+  const [n] = regroup(sim, v, [v.parts.filter((x) => !inGroup.has(x)), group], 0.4),
+    leaves = n.id === lead ? v : n,
+    stays = leaves === n ? v : n;
+  for (const x of [leaves, stays]) {
+    x.att = null;
+    x.settled = true;
   }
-  sim.touch(v);
-  sim.touch(n);
-  host.id = hostId;
-  host.name = hostName;
-  visitor.id = d.id;
-  visitor.name = d.name;
-  // The visitor keeps its own history plus whatever was reached while docked.
-  host.launched = hostLaunched;
-  host.visited = hostSeen;
-  visitor.launched = d.launched;
-  visitor.visited = [...new Set([...d.visited, ...hostSeen.filter((x) => !d.hostVisited.includes(x))])];
-  for (const x of [host, visitor]) for (const q of x.parts) for (const c of q.crew) if (u.crew[c]) u.crew[c].vessel = x.id;
-  visitor.stages = d.stages.map((s) => s.filter((id) => visitor.parts.some((x) => x.id === id))).filter((s) => s.length);
-  visitor.fuelLines = d.fuelLines;
-  // Part ids that were prefixed to stay unique go back to their own names.
-  const own = (id: string): string => (id.startsWith(d.id + ':') ? id.slice(d.id.length + 1) : id);
-  if (new Set(visitor.parts.map((x) => own(x.id))).size === visitor.parts.length) {
-    for (const x of visitor.parts) {
-      x.id = own(x.id);
-      if (x.parent) x.parent = own(x.parent);
-      if (x.dock) {
-        x.dock.other = own(x.dock.other);
-        x.dock.stages = x.dock.stages.map((l) => l.map(own));
-        x.dock.fuelLines = x.dock.fuelLines.map(([f, t]) => [own(f), own(t)]);
-      }
-    }
-    visitor.stages = visitor.stages.map((l) => l.map(own));
-    visitor.fuelLines = visitor.fuelLines.map(([x, y]) => [own(x), own(y)]);
-  }
-  visitor.rev++;
-  host.rev++;
-  host.att = visitor.att = null;
-  host.settled = visitor.settled = true;
-  sim.event(v, 'undocked', `${n.name} (${n.id}) undocked from ${v.name} (${v.id}).`);
-  return n;
+  sim.event(stays, 'undocked', `${leaves.name} (${leaves.id}) undocked from ${stays.name} (${stays.id}).`);
+  return leaves;
 }
 
 const DOCK = { range: 0.7, align: Math.cos((18 * Math.PI) / 180), speed: 0.8 };

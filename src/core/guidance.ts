@@ -225,6 +225,12 @@ export function evalOn(u: Universe, v: Vessel, src: string | number): number {
   });
 }
 
+/** Direction of the next planned burn, evaluated where it takes place. */
+export function nodeAim(u: Universe, v: Vessel): V3 | null {
+  const n = v.nodes[0];
+  return n ? norm(nodeVector(bodyOf(u, v).mu, v.r, v.v, u.ut, n).dv) : null;
+}
+
 function runProgram(sim: Sim, v: Vessel): void {
   const p = v.prog!,
     u = sim.u,
@@ -239,13 +245,41 @@ function runProgram(sim: Sim, v: Vessel): void {
   });
   if (src.autostage) autoStage(sim, v);
   for (let guard = 0; guard < 60 && !p.done; guard++) {
-    const ph = src.phases[p.phase];
-    if (p.tPhase < 0) {
+    const ph = src.phases[p.phase],
+      fresh = p.tPhase < 0;
+    if (fresh) {
       p.tPhase = u.ut;
       sim.event(v, 'program', `${v.name}: phase ${p.phase} ${ph.name ?? ''}`.trim());
       for (const a of ph.do ?? []) act(sim, v, a);
       if (p.done || v.prog !== p) return;
     }
+    // A running autopilot (for example a node burn) owns throttle and attitude.
+    if (!v.ap) {
+      if (ph.throttle !== undefined) {
+        const k = clamp(evalOn(u, v, ph.throttle), 0, 1);
+        v.throttle = Number.isFinite(k) ? k : 0;
+      }
+      if (ph.attitude && ph.attitude !== 'pitch_heading')
+        setAttitude(
+          v,
+          ph.attitude,
+          ph.attitude === 'hold'
+            ? { vec: v.att?.mode === 'hold' ? v.att.vec : noseOf(v) }
+            : ph.attitude === 'node'
+              ? { vec: v.att?.mode === 'node' && !fresh ? v.att.vec : (nodeAim(u, v) ?? noseOf(v)) }
+              : {},
+        );
+      else if (ph.pitch !== undefined || ph.heading !== undefined) {
+        const pitch = ph.pitch === undefined ? (v.att?.pitch ?? 90) : evalOn(u, v, ph.pitch),
+          heading = ph.heading === undefined ? (v.att?.heading ?? 90) : evalOn(u, v, ph.heading);
+        if (v.att?.mode === 'pitch_heading') {
+          if (Math.abs(v.att.pitch! - pitch) + Math.abs(v.att.heading! - heading) > 0.05) v.settled = false;
+          v.att.pitch = pitch;
+          v.att.heading = heading;
+        } else setAttitude(v, 'pitch_heading', { pitch, heading });
+      }
+    }
+    // Checked after the phase has given its orders, so conditions such as pointing_error refer to them.
     if (ph.until !== undefined && evalOn(u, v, ph.until)) {
       p.phase++;
       p.tPhase = -1;
@@ -259,24 +293,6 @@ function runProgram(sim: Sim, v: Vessel): void {
         );
       }
       continue;
-    }
-    // A running autopilot (for example a node burn) owns throttle and attitude.
-    if (!v.ap) {
-      if (ph.throttle !== undefined) {
-        const k = clamp(evalOn(u, v, ph.throttle), 0, 1);
-        v.throttle = Number.isFinite(k) ? k : 0;
-      }
-      if (ph.attitude && ph.attitude !== 'pitch_heading')
-        setAttitude(v, ph.attitude, ph.attitude === 'hold' ? { vec: v.att?.mode === 'hold' ? v.att.vec : noseOf(v) } : {});
-      else if (ph.pitch !== undefined || ph.heading !== undefined) {
-        const pitch = ph.pitch === undefined ? (v.att?.pitch ?? 90) : evalOn(u, v, ph.pitch),
-          heading = ph.heading === undefined ? (v.att?.heading ?? 90) : evalOn(u, v, ph.heading);
-        if (v.att?.mode === 'pitch_heading') {
-          if (Math.abs(v.att.pitch! - pitch) + Math.abs(v.att.heading! - heading) > 0.05) v.settled = false;
-          v.att.pitch = pitch;
-          v.att.heading = heading;
-        } else setAttitude(v, 'pitch_heading', { pitch, heading });
-      }
     }
     return;
   }

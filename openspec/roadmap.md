@@ -49,7 +49,7 @@ Each can be archived alone and leaves the project usable. Harness work can start
 ## Changed since the last discussion
 
 - **API keys are not needed to calibrate.** Agents available here can play, and a command adapter lets any agent program play. So far this reaches two model sizes of one family, not several vendors.
-- **Vessel identity is not rebuilt.** The known faults are fixed and tested; randomised docking tests cost less than a redesign.
+- **Vessel identity.** The plan was to test it, not rebuild it. The random docking test then failed on chains of three or more vessels, so it was rebuilt after all.
 - **Six families, not eight.** Contact networks and a market-driven agency are left for later.
 - **No tempo mode.** A fixed cost per call would punish careful reading, not slow thinking, and would burden teams three times over.
 

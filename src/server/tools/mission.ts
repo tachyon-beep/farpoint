@@ -93,6 +93,7 @@ export const missionTools: Record<string, Tool> = {
     },
   },
   save_checkpoint: {
+    inert: () => true,
     desc: 'Sandbox only: save the whole simulation under a name.',
     roles: ['director', 'pilot'],
     input: z.object({ name: z.string().max(40).optional() }),

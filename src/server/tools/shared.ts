@@ -7,7 +7,7 @@ import { check, type Design } from '../../core/design.ts';
 import { STOCK } from '../../core/stock.ts';
 import { type Node, type Universe, type Vessel, type VPart } from '../../core/types.ts';
 import { DAY, wind } from '../../core/environment.ts';
-import { appetite, doseRate, RATION, reliability, signalDelay } from '../../core/hazards.ts';
+import { appetite, doseRate, RATION, reliability, signalDelay, canObey } from '../../core/hazards.ts';
 import { lockedParts } from '../../missions/campaign.ts';
 import { analyse, capacity, crewOf, def, massProps, total } from '../../core/vessel.ts';
 import { altitude, bodyOf, airspeed, noseOf, orbitOf, pitchHeading, portPose, relTarget, targetDir, VARS } from '../../core/telemetry.ts';
@@ -31,6 +31,7 @@ export interface Tool {
   roles?: Role[];
   reads?: boolean;
   run: (s: Session, a: any, c: Client) => unknown;
+  /** True when these arguments change nothing in the simulated world. */ inert?: (args: any) => boolean;
 }
 
 export const num = z.number().finite();
@@ -55,7 +56,7 @@ export const pick = (s: Session, id?: string): Vessel => {
   return v;
 };
 /** Refuses commands to a vessel that cannot hear or act on them. */
-export const command = (s: Session, id?: string): Vessel => {
+export const command = (s: Session, id?: string, reset = false): Vessel => {
   const v = pick(s, id);
   if (v.kind === 'debris') fail(`${v.name} is debris and has no controls.`);
   if (v.dead) fail(`${v.name} has no electric charge and cannot respond. Advance time to let solar panels recharge it, if it has any.`);
@@ -63,6 +64,10 @@ export const command = (s: Session, id?: string): Vessel => {
     fail(`The crew of ${v.name} are unconscious until UT ${v.blackout!.toFixed(0)}. Programs keep running.`);
   if (!crewOf(v).length) {
     if (!v.parts.some((p) => def(p).probe)) fail(`${v.name} has no crew aboard and no probe core, so nobody can operate it.`);
+    if (!canObey(v) && !reset)
+      fail(
+        `The probe core of ${v.name} has failed and there is no spare, so it accepts no commands. A running program continues. Try part_action {action:"reset", part:"${v.parts.find((p) => def(p).probe)!.id}"} or a repair by crew.`,
+      );
     if (!v.link.ok)
       fail(
         `NO SIGNAL: ${v.name} is out of contact (blocked line of sight, or out of antenna range). It keeps running its uploaded program. Advance until 'link == 1', or provide a relay.`,

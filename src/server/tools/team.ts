@@ -3,6 +3,7 @@ import { num, fail, type Tool } from './shared.ts';
 
 export const teamTools: Record<string, Tool> = {
   post_message: {
+    inert: () => true,
     desc: 'Post to the shared mission log that all team members and the viewer can read. Use it for plans, hand-offs and go/no-go calls.',
     input: z.object({ text: z.string().min(1).max(4000), to: z.string().optional() }),
     run: (s, a, c) => {
@@ -27,6 +28,7 @@ export const teamTools: Record<string, Tool> = {
     },
   },
   go_no_go: {
+    inert: () => true,
     desc: 'Team poll. action call: open a poll with question. vote: answer go or no-go with an optional reason. status: read the result. Polls inform; they do not block commands.',
     input: z.object({
       action: z.enum(['call', 'vote', 'status']),

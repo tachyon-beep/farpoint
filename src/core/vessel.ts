@@ -32,9 +32,10 @@ interface Cap {
   z: number;
 }
 
-const cache = new WeakMap<Craft, Topo>();
+/** Keyed by the parts list, which is replaced whenever a state is restored. */
+const cache = new WeakMap<VPart[], Topo>();
 export function topo(c: Craft): Topo {
-  const hit = cache.get(c);
+  const hit = cache.get(c.parts);
   if (hit && hit.rev === c.rev) return hit;
   const byId = new Map(c.parts.map((p) => [p.id, p])),
     kids = new Map<string, VPart[]>(c.parts.map((p) => [p.id, []]));
@@ -148,7 +149,7 @@ export function topo(c: Craft): Topo {
     );
   t.tops = t.tops.filter((k) => open(k, 1));
   t.bottoms = t.bottoms.filter((k) => open(k, -1));
-  cache.set(c, t);
+  cache.set(c.parts, t);
   return t;
 }
 
@@ -515,4 +516,12 @@ export function reach(u: Universe, v: Vessel, place: string): void {
       const c = u.crew[n];
       if (c) (c.been ??= {})[place] = u.ut;
     }
+}
+
+/** Notes a first visit for the vessel and everything docked to it. Returns false when it had been there before. */
+export function visit(v: Vessel, place: string): boolean {
+  for (const m of Object.values(v.members ?? {})) if (!m.visited.includes(place)) m.visited.push(place);
+  if (v.visited.includes(place)) return false;
+  v.visited.push(place);
+  return true;
 }

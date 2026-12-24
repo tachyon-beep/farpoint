@@ -120,6 +120,8 @@ export function build(d: Design, internal = false): { craft: Craft | null; error
       errors.push(`'${dp.id}': parent '${dp.on ?? '(missing)'}' is not defined earlier in the list.`);
       return;
     }
+    // The parent itself was refused; its own error says why.
+    if (!parents.length) return;
     const at = dp.at ?? (pd.radial || PARTS[parents[0].def].decouple === 'radial' ? 'side' : 'bottom');
     if (!['top', 'bottom', 'side'].includes(at)) {
       errors.push(`'${dp.id}': at must be top, bottom or side.`);
@@ -164,7 +166,9 @@ export function build(d: Design, internal = false): { craft: Craft | null; error
         break;
       }
       if (at !== 'side' && parts.some((x) => x.parent === par.id && x.at === at)) {
-        errors.push(`'${dp.id}': the ${at} of '${dp.on}' is already occupied.`);
+        errors.push(
+          `'${dp.id}': the ${at} of '${dp.on}' is already occupied by '${parts.find((x) => x.parent === par.id && x.at === at)!.id}'.`,
+        );
         break;
       }
       if ((at === 'top' && par.at === 'bottom') || (at === 'bottom' && par.at === 'top')) {

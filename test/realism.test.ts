@@ -12,7 +12,9 @@ import { placeInOrbit } from '../src/missions/setup.ts';
 import { replay } from '../src/server/replay.ts';
 import { Session } from '../src/server/session.ts';
 import { runReference } from '../src/eval/reference.ts';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { compareSplit, referenceLog } from '../src/eval/splits.ts';
+import { Sim } from '../src/core/sim.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -590,4 +592,177 @@ test('a burn costs one ignition however often the caller looks', () => {
     for (let t = 0; t < 60; t += step) ok(s, 'advance', { seconds: step, stop_on: 'none' });
     assert.equal(s.sim.find('v1')!.parts.find((p) => p.id === 'eng1')!.starts, 1, `step ${step}`);
   }
+});
+
+test('luck follows the design, not the names in it, and differs between missions', () => {
+  const run = (names: (s: string) => string, mission = 'sandbox'): string[] => {
+    const s = new Session({ mission, assist: 'full', seed: 3, realism: 'realistic' }),
+      parts = Array.from({ length: 24 }, (_, i) => ({
+        id: names(`p${i}`),
+        part: 'solar-s',
+        on: names('core'),
+        at: 'side' as const,
+        angle: i * 15,
+      }));
+    ok(s, 'launch', { design: { name: 'X', parts: [{ id: names('core'), part: 'probe-m' }, ...parts] } });
+    return s.sim.u.vessels.at(-1)!.parts.map((p) => JSON.stringify(p.fate ?? null));
+  };
+  const a = run((x) => x);
+  assert.ok(a.some((x) => x !== 'null'));
+  assert.deepEqual(
+    a,
+    run((x) => 'other-' + x),
+  );
+  assert.notDeepEqual(
+    a,
+    run((x) => x, 'orbit'),
+  );
+});
+
+test('a vessel whose only core has failed refuses commands except a reset; a spare core keeps it alive', () => {
+  for (const spare of [false, true]) {
+    const s = real(1, { failures: true }),
+      v = put(s, 'p', [{ id: 'c', part: 'probe-m' }, ...(spare ? [{ id: 'd', part: 'probe-s', on: 'c' }] : [])]);
+    v.parts[0].fault = 'dead';
+    const r = s.call('set_controls', { attitude: 'prograde' });
+    assert.equal(r.ok, spare, r.text);
+    if (!spare) {
+      assert.match(r.text, /probe core .* has failed/);
+      assert.ok(s.call('part_action', { action: 'reset', part: 'c' }).ok);
+    }
+  }
+});
+
+test('a program turns to a node and waits for its own attitude', () => {
+  const s = real(1, {}),
+    v = put(s, 'p', [
+      { id: 'c', part: 'probe-m' },
+      { id: 'w', part: 'wheel-m', on: 'c' },
+      { id: 'r', part: 'rtg', on: 'c', at: 'side' },
+    ]);
+  ok(s, 'add_node', { ut: 4000, prograde: 0, normal: 100, radial: 0 });
+  ok(s, 'upload_program', { program: { phases: [{ attitude: 'node', until: 'pointing_error < 1' }, { attitude: 'hold' }] } });
+  ok(s, 'advance', { seconds: 1 });
+  assert.equal(v.prog!.phase, 0);
+  ok(s, 'advance', { seconds: 200, stop_on: 'none' });
+  assert.equal(v.prog!.phase, 1);
+  assert.ok(Math.abs(s.call('get_status', {}).data!['attitude' as never]['pitch']) < 3);
+});
+
+test('throttles that dither around zero are flagged when ignitions are limited', () => {
+  const s = real(1, { engines: true }),
+    go = (throttle: string | number): any => ok(s, 'upload_program', { program: { phases: [{ name: 'final', throttle }] } });
+  ok(s, 'launch', { design: 'Courier' });
+  assert.match(go('clamp((gravity-vertical_speed)/9,0,1)').warnings[0], /final.*uses an ignition/);
+  assert.equal(go('clamp((gravity-vertical_speed)/9,0.01,1)').warnings, undefined);
+  assert.equal(go(0).warnings, undefined);
+});
+
+test('an objective that needs everyone alive is declared out of reach after a loss', () => {
+  const s = new Session({ mission: 'crew-orbit', assist: 'full' });
+  ok(s, 'launch', { design: 'Pathfinder', crew: ['Ada'] });
+  s.sim.u.crew.Ada.status = 'lost';
+  const e = ok(s, 'advance', { seconds: 8000 }).events.join('\n');
+  assert.match(e, /objective_lost: .*Ada was lost/);
+  assert.match(ok(s, 'get_briefing').objectives.find((o: { id: string }) => o.id === 'home').out_of_reach, /Ada/);
+  assert.doesNotMatch(ok(s, 'advance', { seconds: 8000 }).events.join('\n'), /objective_lost/);
+});
+
+test('200 random dockings keep ids, crew, history and stores', () => {
+  let x = 12345;
+  const r = (n: number): number => (x = (x * 48271) % 2147483647) % n;
+  const s = real(1, {}),
+    names = ['a', 'b', 'c', 'd'];
+  for (const [i, n] of names.entries()) {
+    const v = put(
+      s,
+      n,
+      [
+        { id: 'pod', part: 'can-1' },
+        { id: 'top', part: 'dock-m', on: 'pod', at: 'top' },
+        { id: 'tank', part: 'tank-m-1000', on: 'pod', fill: 0.1 * (i + 1) },
+        { id: 'low', part: 'dock-m', on: 'tank' },
+      ],
+      { crew: [['Ada', 'Bex', 'Cyrus', 'Dova'][i]] },
+    );
+    v.launched = i * 100;
+    v.visited.push(`mark:${n}`);
+  }
+  const look = (): string =>
+    JSON.stringify(
+      names.map((n) => {
+        const v = s.sim.find(n)!;
+        return [
+          v.id,
+          v.launched,
+          v.visited.filter((q) => q.startsWith('mark')),
+          v.parts.map((p) => p.id).sort(),
+          v.parts.flatMap((p) => p.crew),
+          total(v, 'methalox').toFixed(6),
+        ];
+      }),
+    );
+  const first = look();
+  for (let i = 0; i < 200; i++) {
+    const free = s.sim.u.vessels.flatMap((v) =>
+      v.parts.filter((p) => p.def === 'dock-m' && !p.dock && !v.parts.some((q) => q.dock?.other === p.id)).map((p) => [v, p.id] as const),
+    );
+    const joined = s.sim.u.vessels.flatMap((v) => v.parts.filter((p) => p.dock).map((p) => [v, p.id] as const));
+    if (joined.length && (r(2) || s.sim.u.vessels.length < 2)) {
+      const [v, p] = joined[r(joined.length)];
+      undock(s.sim, v, p);
+    } else {
+      const [a, p] = free[r(free.length)],
+        others = free.filter(([v]) => v !== a);
+      if (others.length) dock(s.sim, a, p, ...(others[r(others.length)] as [Vessel, string]));
+    }
+  }
+  for (let v; (v = s.sim.u.vessels.find((q) => q.parts.some((p) => p.dock)));) undock(s.sim, v, v.parts.find((p) => p.dock)!.id);
+  assert.equal(look(), first);
+});
+
+test('split and unsplit flights end identically and report each event once', () => {
+  for (const [id, mode] of [
+    ['orbit', 'realistic'],
+    ['resupply', 'classic'],
+    ['docking', 'classic'],
+  ] as const) {
+    const log = referenceLog(id, mode);
+    for (const piece of [37, 'random'] as const)
+      assert.deepEqual(compareSplit(log, piece), { same: true, at: null, events: true }, `${id} ${piece}`);
+  }
+});
+
+test('calls that change nothing leave the flight as it was', () => {
+  const fly = (noise: boolean): string => {
+    const s = real(4, { failures: true, lifeSupport: true, storms: true });
+    put(s, 'p', crewed, { crew: ['Ada'] });
+    for (let i = 0; i < 30; i++) {
+      ok(s, 'advance', { seconds: 777, stop_on: 'none' });
+      if (!noise) continue;
+      for (const [t, a] of [
+        ['get_status', {}],
+        ['post_message', { text: 'hello' }],
+        ['crew', { action: 'roster' }],
+        ['science', { action: 'list' }],
+        ['set_controls', { vessel: 'nobody', throttle: 1 }],
+        ['stage', {}],
+        ['simulate', { steps: [{ tool: 'advance', args: { seconds: 100 } }] }],
+      ] as const)
+        s.call(t, a);
+    }
+    return s.sim.hash();
+  };
+  assert.equal(fly(true), fly(false));
+});
+
+test('the state hash covers the star system, and old logs are refused', () => {
+  const a = real(1, {}),
+    h = a.sim.hash(),
+    u = structuredClone(a.sim.u);
+  u.sys.bodies.luma.mu *= 1.1;
+  assert.notEqual(new Sim(u).hash(), h);
+  const f = join(mkdtempSync(join(tmpdir(), 'fp-')), 'old.jsonl');
+  writeFileSync(f, JSON.stringify({ header: true, version: 1, mission: 'hop' }));
+  assert.throws(() => replay(f), /version 1.*version 2/);
 });

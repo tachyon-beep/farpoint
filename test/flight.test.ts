@@ -109,6 +109,7 @@ test('prograde hold settles within one degree', () => {
   v.att = { mode: 'normal' };
   v.settled = false;
   s.advance(120);
+  s.commit();
   v.att = { mode: 'prograde' };
   v.settled = false;
   s.advance(120);
@@ -205,6 +206,7 @@ test('flown path enters a moon SOI when predicted, and the primary changes', asy
     { predict } = await import('../src/core/predict.ts'),
     { conicOf } = await import('../src/core/planner.ts');
   S.sim.advance(n.ut - S.sim.u.ut, { stop: 'none' });
+  S.sim.commit();
   const k = nodeVector(3.5316e12, v.r, v.v, S.sim.u.ut, n);
   v.v = v.v.map((x, i) => x + k.dv[i]) as Vessel['v'];
   S.sim.touch(v);

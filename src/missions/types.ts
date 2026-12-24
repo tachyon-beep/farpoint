@@ -7,6 +7,7 @@ export interface MissionState {
   seed: number;
   budget: number;
   deadline: number;
+  /** Objectives that can no longer be met, with the reason. */ out?: Record<string, string>;
   /** Objective id to completion time. */ done: Record<string, number>;
   failed: string | null;
   finished: boolean;
@@ -18,6 +19,9 @@ export interface Objective {
   text: string;
   points: number;
   /** Returns true once satisfied; completion is permanent. */ check: (s: Sim) => boolean;
+  /** Needs every crew member alive. */ allAlive?: boolean;
+  /** Needs this vessel, given by its original id, to exist. */ target?: string;
+  /** Reason why the objective is out of reach, if it is. */ lost?: (s: Sim) => string | null;
 }
 export interface Mission {
   id: string;

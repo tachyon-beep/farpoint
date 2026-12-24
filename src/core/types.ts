@@ -17,6 +17,7 @@ export interface ScienceData {
 export interface VPart {
   id: string;
   def: string;
+  /** Fixes this part's luck: mission, launch, type and order, never the name. */ key?: string;
   parent: string | null;
   /** Vessel this part was supplied with, for mission bookkeeping. */ tag?: string;
   at: 'root' | 'top' | 'bottom' | 'side';
@@ -33,17 +34,10 @@ export interface VPart {
   data: ScienceData[];
   used: boolean;
   /** Present on the surviving port of a docked pair. */
-  dock?: {
-    other: string;
-    name: string;
-    id: string;
-    stages: string[][];
-    fuelLines: [string, string][];
-    kind: Vessel['kind'];
-    launched: number | null;
-    visited: string[];
-    /** Places the host had reached when they docked. */ hostVisited: string[];
-  };
+  dock?: { other: string };
+  /** Vessel this part belongs to and its id there, whatever it is docked to. */
+  own?: string;
+  was?: string;
   /** Port will not capture before this time. */ cool?: number;
   /** Failure already decided but not yet shown; never reported to callers. */ fate?: { fault: Fault; ut?: number; burn?: number };
   fault?: Fault;
@@ -87,7 +81,17 @@ export interface Autopilot {
   autoStage: boolean;
 }
 
+/** What a docked vessel gets back when it leaves. Part references are 'vessel|part'. */
+export interface Member {
+  name: string;
+  launched: number | null;
+  visited: string[];
+  stages: string[][];
+  fuelLines: [string, string][];
+}
+
 export interface Vessel extends Craft {
+  /** Every vessel in this docked assembly, by its own id. */ members?: Record<string, Member>;
   id: string;
   name: string;
   kind: 'craft' | 'debris' | 'rock';
@@ -160,6 +164,8 @@ export interface Universe {
   recovered: number;
   propellant: number;
   launches: number;
+  /** Time of the last slow update, and powered time since. */
+  clock: { slow: number; since: number };
   flags: Record<string, number>;
   mission: MissionState;
   realism: Realism;

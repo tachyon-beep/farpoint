@@ -16,6 +16,7 @@
     "build:viewer": "esbuild viewer/main.ts --bundle --minify --format=esm --outfile=viewer/dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
+    "test:splits": "node src/eval/splits.ts",
     "reference": "node src/cli.ts reference"
   },
   "dependencies": {

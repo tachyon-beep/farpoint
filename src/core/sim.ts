@@ -17,7 +17,7 @@ import {
 } from './bodies.ts';
 import { type Conic, kepler, orbitInfo } from './orbit.ts';
 import type { Craft, SimEvent, Universe, Uplink, Vessel } from './types.ts';
-import { reach, crewOf, burns, consume, def, massProps, topo, total } from './vessel.ts';
+import { visit, reach, crewOf, burns, consume, def, massProps, topo, total } from './vessel.ts';
 import { agl, airspeed, altitude, bodyOf, noseOf, orbitOf, targetDir } from './telemetry.ts';
 import { cool, tick } from './physics.ts';
 import { contact, destroy, newVessel, proximity, separate } from './structure.ts';
@@ -58,6 +58,7 @@ export function newUniverse(seed: number, realism: Realism = CLASSIC): Universe 
     recovered: 0,
     propellant: 0,
     launches: 0,
+    clock: { slow: 0, since: 0 },
     flags: {},
     mission: EMPTY,
     realism: { ...realism },
@@ -67,6 +68,39 @@ export function newUniverse(seed: number, realism: Realism = CLASSIC): Universe 
   };
 }
 
+/** Quantities updated only at the end of a step; conditions on them need a full look ahead. */
+const SLOW = new Set(
+  'link charge supplies faults crew_dose flare methalox mono ablator temperature mass max_thrust twr flameout'.split(' '),
+);
+/** Narrows a change from false at lo to true at hi. */
+function narrow(hit: (t: number) => boolean, lo: number, hi: number, within = 0.1): number {
+  while (hi - lo > within) {
+    const m = (lo + hi) / 2;
+    if (hit(m)) hi = m;
+    else lo = m;
+  }
+  return hi;
+}
+/** Replaces the state while keeping the identity of vessel objects, so references held elsewhere stay valid. */
+function putBack(u: Universe, from: Omit<Universe, 'sys' | 'events'>): void {
+  const known = new Map(u.vessels.map((v) => [v.id, v])),
+    vessels = from.vessels.map((v) => {
+      const old = known.get(v.id);
+      if (!old) return v;
+      for (const k of Object.keys(old)) if (!(k in v)) delete old[k as keyof Vessel];
+      return Object.assign(old, v);
+    });
+  Object.assign(u, from, { vessels });
+}
+/** A call ending this close to the end of a step, s, completes it: events there are already due. */
+const EDGE = 2e-6;
+const digests = new WeakMap<object, string>();
+const worldDigest = (sys: Universe['sys']): string => {
+  let d = digests.get(sys);
+  if (!d) digests.set(sys, (d = createHash('sha256').update(JSON.stringify(sys)).digest('hex')));
+  return d;
+};
+
 export class Sim {
   u: Universe;
   frames: Frame[] = [];
@@ -75,12 +109,17 @@ export class Sim {
   watch: ((sim: Sim) => void) | null = null;
   private rails = new Map<string, { c: Conic; ev: RailEvent }>();
   private halt = false;
-  private lastSlow: number;
+  /** State before a coast step that the last call looked into without completing it. */
+  private anchor: { u: Omit<Universe, 'sys' | 'events'>; rails: Map<string, { c: Conic; ev: RailEvent }>; pending: SimEvent[] } | null =
+    null;
+  /** Guidance has already acted at this instant. */
+  private guided = false;
+  /** Events that became real between two advances and still have to be reported. */
+  private backlog: SimEvent[] = [];
   private lastFrame = -1;
 
   constructor(u: Universe) {
     this.u = u;
-    this.lastSlow = u.ut;
   }
 
   // ---- State helpers ----
@@ -88,11 +127,46 @@ export class Sim {
     this.u.events.push({ ut: this.u.ut, vessel: v?.id, type, msg, ...(critical ? { critical } : {}) });
     if (critical) this.halt = true;
   }
-  /** Drops cached trajectories after the state object is replaced. */
-  reset(): void {
-    this.rails.clear();
-    this.lastSlow = this.u.ut;
+  /** Everything needed to undo a call; the star system never changes and is shared. */
+  save(): () => void {
+    const u = this.u,
+      kept = this.copy(),
+      n = u.events.length,
+      { anchor, guided } = this,
+      rails = new Map(this.rails),
+      backlog = [...this.backlog];
+    return () => {
+      putBack(u, kept);
+      u.events.length = n;
+      this.u = u;
+      Object.assign(this, { anchor, guided, rails, backlog, halt: false });
+    };
+  }
+  private copy(): Omit<Universe, 'sys' | 'events'> {
+    const { sys, events, ...rest } = this.u;
+    void sys;
+    void events;
+    return structuredClone(rest);
+  }
+  /** Makes the instant last looked at real, because a command is about to act on it. */
+  commit(): void {
+    this.guided = false;
+    if (!this.anchor) return;
+    const { events } = this.u,
+      mark = events.length;
+    events.push(...this.anchor.pending);
+    this.anchor = null;
+    this.watch?.(this);
+    this.backlog.push(...events.slice(mark));
     this.halt = false;
+  }
+  /** Returns to the start of an unfinished coast step. */
+  private resume(): void {
+    if (!this.anchor) return;
+    putBack(this.u, this.anchor.u);
+    this.rails = this.anchor.rails;
+    this.anchor = null;
+    this.guided = true;
   }
   touch(v: Vessel): void {
     this.rails.delete(v.id);
@@ -118,8 +192,10 @@ export class Sim {
   }
   hash(): string {
     const { sys, ...rest } = this.u;
-    void sys;
-    return createHash('sha256').update(JSON.stringify(rest)).digest('hex').slice(0, 16);
+    return createHash('sha256')
+      .update(worldDigest(sys) + JSON.stringify(rest))
+      .digest('hex')
+      .slice(0, 16);
   }
 
   /** Sets inertial state from the resting place. */
@@ -434,7 +510,7 @@ export class Sim {
     v.r = c.r;
     v.v = c.v;
     this.touch(v);
-    if (!v.visited.includes(c.body)) v.visited.push(c.body);
+    visit(v, c.body);
     // An armed burn was aimed along the old orbit: aim it again on the new one.
     if (v.ap?.kind === 'node' && !v.ap.data.lit) {
       const auto = v.ap.autoStage;
@@ -456,8 +532,9 @@ export class Sim {
   /** Power, comms, surface work and visit records. */
   private slow(): void {
     const u = this.u,
-      dt = u.ut - this.lastSlow;
-    this.lastSlow = u.ut;
+      dt = u.ut - u.clock.slow;
+    u.clock.slow = u.ut;
+    u.clock.since = 0;
     for (const v of [...u.vessels]) {
       if (v.kind !== 'craft') continue;
       if (dt > 0) {
@@ -477,7 +554,7 @@ export class Sim {
         top = b.atm?.height ?? 0;
       if (alt > top) {
         cool(v, 250, dt);
-        const add1 = (k: string): boolean => (v.visited.includes(k) ? false : (v.visited.push(k), true));
+        const add1 = (k: string): boolean => visit(v, k);
         add1(b.id + ':space');
         reach(u, v, b.id);
         reach(u, v, b.id + ':space');
@@ -534,8 +611,8 @@ export class Sim {
   }
 
   /** Conditions that should end a coast precisely, excluding those already true. */
-  private watchers(until: (() => boolean) | null): (() => boolean)[] {
-    const out: (() => boolean)[] = until ? [until] : [],
+  private watchers(): (() => boolean)[] {
+    const out: (() => boolean)[] = [],
       u = this.u;
     for (const v of u.vessels) {
       const p = v.prog;
@@ -549,29 +626,46 @@ export class Sim {
     return out.filter((f) => !f());
   }
 
+  /**
+   * Moves time forward. Steps depend only on the state, never on where the caller stops: powered steps are
+   * always completed, and a coast step cut short is only looked into and flown in full by the next call.
+   */
   advance(
     seconds: number,
     opts: { until?: string; vessel?: Vessel; stop?: 'all' | 'failures' | 'none'; samples?: number } = {},
   ): AdvanceResult {
     const u = this.u,
       from = u.ut,
-      end = u.ut + seconds,
-      mark = u.events.length,
-      stop = opts.stop ?? 'all';
-    const c = opts.until ? compile(opts.until) : null,
-      focus = opts.vessel;
-    const cond = c && focus ? (): boolean => u.vessels.includes(focus) && !!evalOn(u, focus, opts.until!) : null;
-    let reason = 'time elapsed',
-      sinceSlow = 0;
+      // Rounding makes the end independent of how a span was divided.
+      end = Math.round((from + seconds) * 1e6) / 1e6,
+      stop = opts.stop ?? 'all',
+      id = opts.vessel?.id;
+    let focus = opts.vessel;
+    const slow = !!opts.until && compile(opts.until).names.some((n) => SLOW.has(n)),
+      cond = opts.until && focus ? (v = focus): boolean => !!v && u.vessels.includes(v) && !!evalOn(u, v, opts.until!) : null;
     this.halt = false;
-    this.lastSlow = u.ut;
-    if (cond?.()) return { reason: 'condition was already true', from, to: from, events: [], samples: [] };
+    if (cond?.()) return { reason: 'condition was already true', from, to: from, events: this.backlog.splice(0), samples: [] };
+    this.resume();
+    focus = id === undefined ? undefined : u.vessels.find((v) => v.id === id);
+    const mark = u.events.length,
+      early = this.backlog.splice(0);
+    let reason = 'time elapsed',
+      seen = mark;
     const samples: Record<string, number>[] = [],
       want = opts.samples ?? 0;
     // Rows start dense and are thinned as the flight goes on, so an early stop still gives a full table.
-    let every = want ? Math.min(0.5, seconds / want) : Infinity;
-    let nextSample = from + every,
-      seen = mark;
+    let every = want ? Math.min(0.5, seconds / want) : Infinity,
+      nextSample = from + every;
+    const row = (): void => {
+      const x: Record<string, number> = { ut: u.ut };
+      if (focus && u.vessels.includes(focus)) this.onSample?.(x, focus);
+      samples.push(x);
+      if (samples.length >= 2 * want) {
+        for (let i = samples.length - 2; i >= 0; i -= 2) samples.splice(i, 1);
+        every *= 2;
+      }
+      nextSample = u.ut + every;
+    };
     const interrupted = (): boolean => {
       if (!this.halt) return false;
       const fresh = u.events.slice(seen).filter((e) => e.critical),
@@ -585,122 +679,208 @@ export class Sim {
       return !!hit;
     };
     while (u.ut < end - 1e-9) {
-      this.receive();
-      for (const v of [...u.vessels]) if (v.ap || v.prog) guide(this, v);
-      // Guidance may finish or fail here; stop before the next step, which can be hours long.
-      if (interrupted()) break;
+      if (!this.guided) {
+        this.receive();
+        for (const v of [...u.vessels]) if (v.ap || v.prog) guide(this, v);
+        this.guided = true;
+        // Guidance may finish or fail here; stop before the next step, which can be hours long.
+        if (interrupted()) break;
+      }
       const busy = u.vessels.filter((v) => this.needsTick(v));
-      if (busy.length) {
-        let h = Math.min(end - u.ut, 0.05);
-        for (const v of busy) {
-          const b = bodyOf(u, v),
-            alt = altitude(u, v);
-          if (alt < (b.atm?.height ?? b.relief + 2000)) h = Math.min(h, 0.02);
-        }
-        // Fix every coasting trajectory to the current instant before time moves.
-        for (const v of u.vessels) if (!v.ground && !busy.includes(v)) this.rail(v);
-        for (const v of busy) {
-          this.touch(v);
-          if (u.vessels.includes(v)) this.step(v, h);
-        }
-        u.ut += h;
-        sinceSlow += h;
-        for (const v of [...u.vessels]) {
-          if (busy.includes(v)) {
-            const b = bodyOf(u, v);
-            if (!v.ground && len(v.r) > b.soi) this.boundary(v);
-            const alt = len(v.r) - b.radius;
-            if (!v.ground && alt < b.relief + 3000 && (b.surface ? this.touching(v) : alt < 0)) {
-              if (b.surface) contact(this, v);
-              else
-                destroy(
-                  this,
-                  v,
-                  v.parts.map((p) => p.id),
-                  `crushed inside ${b.name}`,
-                );
-            }
-          } else this.settleRail(v);
-        }
-        this.pairs();
-        if (sinceSlow >= 1) {
-          for (const v of busy) if (u.vessels.includes(v) && !v.ground) this.boundary(v);
-          this.slow();
-          sinceSlow = 0;
-        }
-      } else {
-        let h = Math.min(end - u.ut, 86400);
-        for (const q of u.uplink) h = Math.min(h, q.at - u.ut);
-        if (u.realism.storms) h = Math.min(h, flareEdge(u) - u.ut, 7200);
-        if (u.campaign && u.campaign.nextOffer > u.ut) h = Math.min(h, u.campaign.nextOffer - u.ut);
-        for (const v of u.vessels) {
-          h = Math.min(h, coastLimit(u, v));
-          if (!v.ground) {
-            h = Math.min(h, this.rail(v).ev.t - u.ut);
-            // Visit every apsis, and sample one-way or slow arcs, so results do not depend on how the caller splits the time.
-            if (v.kind === 'craft') {
-              const o = orbitOf(u, v);
-              for (const t of [o.tPe, o.tAp]) if (t > 1) h = Math.min(h, t);
-              if (!(o.period < 43000)) h = Math.min(h, Math.max(1, (0.05 * len(v.r)) / len(v.v)));
-            }
+      if (busy.length) this.tickAll(busy);
+      else {
+        const h = this.coastStep(),
+          t0 = u.ut,
+          full = t0 + h,
+          met = cond && focus ? this.crossing(cond, focus, slow, t0, full, from, end) : null,
+          to = Math.min(met ?? Infinity, end);
+        focus = id === undefined ? undefined : u.vessels.find((v) => v.id === id);
+        if (focus && nextSample < Math.min(full, to)) {
+          const back = this.pose();
+          while (nextSample < Math.min(full, to)) {
+            if (nextSample > from) {
+              this.look(nextSample, back);
+              row();
+            } else nextSample += every;
           }
-          if (u.realism.failures && v.kind === 'craft') h = Math.min(h, fateTime(v) - u.ut);
-          if (u.realism.lifeSupport && v.parts.some((p) => p.crew.length)) h = Math.min(h, 3600);
-          if (v.drive) h = Math.min(h, 10);
-          if (v.parts.some((p) => p.on && ((def(p).drill && v.ground) || (def(p).refine && total(v, 'ore') > 0)))) h = Math.min(h, 10);
-          if (v.nodes.length && v.nodes[0].ut + 60.5 > u.ut) h = Math.min(h, v.nodes[0].ut + 60.5 - u.ut);
+          this.unlook(t0, back);
         }
-        if (cond && focus) h = Math.min(h, focus.ground ? 60 : Math.max(0.05, cadence(u, focus)));
-        h = Math.min(this.gapLimit(h), every);
-        h = Math.max(h, 1e-3);
-        const w = this.watchers(cond);
-        if (w.length && h > 0.2) {
-          const t0 = u.ut,
-            hit = (t: number): boolean => {
-              u.ut = t;
-              for (const v of u.vessels) this.place(v, t);
-              return w.some((f) => f());
-            };
-          if (hit(t0 + h)) {
-            let lo = 0,
-              hi = h;
-            while (hi - lo > 0.1) {
-              const m = (lo + hi) / 2;
-              if (hit(t0 + m)) hi = m;
-              else lo = m;
-            }
-            h = hi;
-          }
-          hit(t0);
+        if (to < full - EDGE) {
+          this.observe(to);
+          if (met !== null && met <= end) reason = 'condition met';
+          break;
         }
-        u.ut += h;
+        u.ut = full;
         for (const v of [...u.vessels]) this.settleRail(v);
         this.pairs();
         this.slow();
-        sinceSlow = 0;
       }
+      this.guided = false;
       this.frame();
       this.watch?.(this);
-      if (focus && u.ut >= nextSample - 1e-6) {
-        samples.push({ ut: u.ut });
-        if (u.vessels.includes(focus)) this.onSample?.(samples[samples.length - 1], focus);
-        if (samples.length >= 2 * want) {
-          for (let i = samples.length - 2; i >= 0; i -= 2) samples.splice(i, 1);
-          every *= 2;
-        }
-        nextSample = u.ut + every;
-      }
-      if (cond?.()) {
+      if (focus && u.ut >= nextSample - 1e-6 && u.ut > from) row();
+      if (u.ut > from && cond?.()) {
         reason = 'condition met';
         break;
       }
       if (interrupted()) break;
     }
-    if (sinceSlow > 0) this.slow();
-    for (const v of u.vessels) this.settleRail(v, true);
     this.frame(true);
-    this.watch?.(this);
-    return { reason, from, to: u.ut, events: u.events.slice(mark), samples };
+    return { reason, from, to: u.ut, events: [...early, ...u.events.slice(mark)], samples };
+  }
+
+  /** One short step for vessels under power, in air or near the ground. */
+  private tickAll(busy: Vessel[]): void {
+    const u = this.u;
+    let h = 0.05;
+    for (const v of busy) {
+      const b = bodyOf(u, v),
+        alt = altitude(u, v);
+      if (alt < (b.atm?.height ?? b.relief + 2000)) h = Math.min(h, 0.02);
+    }
+    // Fix every coasting trajectory to the current instant before time moves.
+    for (const v of u.vessels) if (!v.ground && !busy.includes(v)) this.rail(v);
+    for (const v of busy) {
+      this.touch(v);
+      if (u.vessels.includes(v)) this.step(v, h);
+    }
+    u.ut += h;
+    u.clock.since += h;
+    for (const v of [...u.vessels]) {
+      if (busy.includes(v)) {
+        const b = bodyOf(u, v);
+        if (!v.ground && len(v.r) > b.soi) this.boundary(v);
+        const alt = len(v.r) - b.radius;
+        if (!v.ground && alt < b.relief + 3000 && (b.surface ? this.touching(v) : alt < 0)) {
+          if (b.surface) contact(this, v);
+          else
+            destroy(
+              this,
+              v,
+              v.parts.map((p) => p.id),
+              `crushed inside ${b.name}`,
+            );
+        }
+      } else this.settleRail(v);
+    }
+    this.pairs();
+    if (u.clock.since >= 1) {
+      for (const v of busy) if (u.vessels.includes(v) && !v.ground) this.boundary(v);
+      this.slow();
+    }
+  }
+
+  /** Length of the next coast step, from the state alone. */
+  private coastStep(): number {
+    const u = this.u;
+    let h = 7200;
+    for (const q of u.uplink) h = Math.min(h, q.at - u.ut);
+    if (u.realism.storms) h = Math.min(h, flareEdge(u) - u.ut);
+    if (u.campaign && u.campaign.nextOffer > u.ut) h = Math.min(h, u.campaign.nextOffer - u.ut);
+    if (u.mission.deadline > u.ut) h = Math.min(h, u.mission.deadline - u.ut + 0.01);
+    for (const v of u.vessels) {
+      h = Math.min(h, coastLimit(u, v));
+      if (!v.ground) {
+        h = Math.min(h, this.rail(v).ev.t - u.ut);
+        // Visit every apsis, and sample one-way or slow arcs.
+        if (v.kind === 'craft') {
+          const o = orbitOf(u, v);
+          for (const t of [o.tPe, o.tAp]) if (t > 1) h = Math.min(h, t);
+          if (!(o.period < 43000)) h = Math.min(h, Math.max(1, (0.05 * len(v.r)) / len(v.v)));
+        }
+      }
+      if (u.realism.failures && v.kind === 'craft') h = Math.min(h, fateTime(v) - u.ut);
+      if (u.realism.lifeSupport && v.parts.some((p) => p.crew.length)) h = Math.min(h, 3600);
+      if (v.drive) h = Math.min(h, 10);
+      if (v.parts.some((p) => p.on && ((def(p).drill && v.ground) || (def(p).refine && total(v, 'ore') > 0)))) h = Math.min(h, 10);
+      if (v.nodes.length && v.nodes[0].ut + 60.5 > u.ut) h = Math.min(h, v.nodes[0].ut + 60.5 - u.ut);
+    }
+    h = Math.max(this.gapLimit(h), 1e-3);
+    const w = this.watchers();
+    if (w.length && h > 0.2) {
+      const t0 = u.ut,
+        back = this.pose(),
+        hit = (t: number): boolean => {
+          this.look(t, back);
+          return w.some((f) => f());
+        };
+      if (hit(t0 + h)) h = narrow(hit, t0, t0 + h) - t0;
+      this.unlook(t0, back);
+    }
+    return h;
+  }
+
+  /** First time in a coast step at which the caller's condition holds; the search grid follows from the step alone. */
+  private crossing(
+    cond: (v: Vessel) => boolean,
+    focus: Vessel,
+    slow: boolean,
+    t0: number,
+    full: number,
+    from: number,
+    end: number,
+  ): number | null {
+    let back = this.pose(),
+      found: number | null = null;
+    const hit = (t: number): boolean => {
+      if (!slow) {
+        this.look(t, back);
+        return cond(focus);
+      }
+      this.unlook(t0, back);
+      this.observe(t);
+      const v = this.u.vessels.find((x) => x.id === focus.id),
+        yes = !!v && cond(v);
+      this.resume();
+      back = this.pose();
+      focus = this.u.vessels.find((x) => x.id === focus.id)!;
+      return yes;
+    };
+    for (let t = t0; t < full && t < end && found === null;) {
+      this.look(t, back);
+      const next = Math.min(full, t + (focus.ground ? 60 : Math.max(0.05, cadence(this.u, focus))));
+      if (next > from && hit(next)) {
+        // On the same microsecond grid as the ends of calls, so that no call can end between the change and its report.
+        const x = Math.ceil(narrow(hit, t, next, 5e-7) * 1e6) / 1e6;
+        if (x > from) found = x;
+      }
+      t = next;
+    }
+    this.unlook(t0, back);
+    // At the very end of the step the ordinary check applies, after slower quantities are updated.
+    return found !== null && found < full - EDGE ? found : null;
+  }
+
+  private pose(): Map<Vessel, Pick<Vessel, 'r' | 'v' | 'q' | 'w'>> {
+    return new Map(this.u.vessels.map((v) => [v, { r: v.r, v: v.v, q: v.q, w: v.w }]));
+  }
+  /** Puts vessels back exactly as they were. */
+  private unlook(t: number, back: ReturnType<Sim['pose']>): void {
+    for (const [v, p] of back) Object.assign(v, p);
+    this.u.ut = t;
+  }
+  /** Moves coasting vessels to time t for a look. */
+  private look(t: number, back: ReturnType<Sim['pose']>): void {
+    const u = this.u;
+    this.unlook(t, back);
+    for (const v of u.vessels) {
+      this.place(v, t);
+      if (!v.ground && v.att && v.settled && !v.dead) {
+        const d = targetDir(u, v);
+        if (d) v.q = qnorm(qmul(qbetween(noseOf(v), d), v.q));
+      }
+    }
+  }
+  /** Shows the state at time t inside an unfinished step. Nothing it raises is reported unless a command makes it real. */
+  private observe(t: number): void {
+    const u = this.u,
+      n = u.events.length;
+    this.anchor = { u: this.copy(), rails: new Map(this.rails), pending: [] };
+    u.ut = t;
+    for (const v of [...u.vessels]) this.settleRail(v);
+    this.slow();
+    this.anchor.pending = u.events.splice(n);
+    this.halt = false;
   }
   onSample: ((row: Record<string, number>, v: Vessel) => void) | null = null;
 
@@ -716,17 +896,14 @@ export class Sim {
     this.remove(v);
   }
   /** Moves a coasting vessel to the current time and handles its due event. */
-  private settleRail(v: Vessel, final = false): void {
+  private settleRail(v: Vessel): void {
     const u = this.u;
     if (!u.vessels.includes(v)) return;
-    // Closing an advance call is not an engine shutdown.
-    if (!final && v.strict) for (const e of topo(v).engines) if (e.lit) e.lit = false;
+    if (v.strict) for (const e of topo(v).engines) if (e.lit) e.lit = false;
     if (v.ground) {
       this.pin(v);
       return;
     }
-    const had = this.rails.has(v.id);
-    if (!had && final) return;
     this.place(v, u.ut);
     const { ev } = this.rail(v);
     if (v.att && v.settled && !v.dead) {

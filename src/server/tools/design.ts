@@ -52,6 +52,7 @@ export const designTools: Record<string, Tool> = {
     },
   },
   check_design: {
+    inert: () => true,
     desc: 'Validate a design and report mass, cost, stability and per-stage delta-v, thrust-to-weight and burn time. Free and unlimited. crew is the head count assumed for mass (90 kg each; default as in launch). Set save to keep it by name.',
     roles: [...E, 'navigator', 'pilot', 'scientist'],
     input: z.object({ design: designInput, crew: num.int().min(0).max(20).optional(), save: z.boolean().optional() }),

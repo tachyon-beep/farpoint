@@ -5,6 +5,7 @@ import { num, fail, type Tool } from './shared.ts';
 
 export const agencyTools: Record<string, Tool> = {
   contracts: {
+    inert: (a) => a.action === 'list',
     desc: 'Campaign only. action list: offers and active contracts with progress; accept or abandon with id (abandoning costs the penalty).',
     roles: ['director', 'engineer', 'navigator', 'pilot', 'scientist'],
     input: z.object({ action: z.enum(['list', 'accept', 'abandon']), id: num.int().optional() }),
@@ -55,6 +56,7 @@ export const agencyTools: Record<string, Tool> = {
     },
   },
   research: {
+    inert: (a) => a.action === 'list',
     desc: 'Campaign only. action list: technologies, their cost in science, prerequisites and parts; unlock with id spends science.',
     roles: ['director', 'engineer', 'scientist'],
     input: z.object({ action: z.enum(['list', 'unlock']), id: z.string().optional() }),

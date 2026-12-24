@@ -74,7 +74,7 @@ class Pilot {
     const r = this.my('advance', { seconds });
     if (!/docked/.test(r.reason)) throw new Error(`docking: ${r.reason} ${r.events.join(' | ')}`);
     if (!this.s.sim.u.vessels.some((v) => v.id === this.v))
-      this.v = this.s.sim.u.vessels.find((v) => v.parts.some((x) => x.id.startsWith(this.v + ':') || x.dock?.id === this.v))!.id;
+      this.v = this.s.sim.u.vessels.find((v) => v.parts.some((x) => x.own === this.v))!.id;
   }
   has(part: string): boolean {
     return this.my('get_parts').parts.some((x: string) => x.startsWith(part + ':'));
@@ -507,7 +507,7 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
       p.finish();
       p.node('plan_transfer', { target: 'luma', periapsis: 30000 });
       p.trim('luma', 30000, 3600);
-      p.until('altitude < 200000 && periapsis < 60000 && apoapsis > 1e29', 2e5);
+      p.until('altitude < 200000 && periapsis < 60000 && apoapsis > 1e29 && link == 1', 2e5);
       p.my('science', { action: 'run' });
       p.until('altitude < 59000', 1e5);
       p.until('link == 1', 1e5);

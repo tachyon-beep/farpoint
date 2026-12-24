@@ -14,11 +14,7 @@ import { funds, newCampaign } from './campaign.ts';
 const craft = (s: Sim): Vessel[] => s.u.vessels.filter((v) => v.kind === 'craft');
 /** The vessel that now contains a part of the named original vessel, docked or not. */
 const holder = (s: Sim, id: string, part: string): Vessel | undefined =>
-  craft(s).find(
-    (v) =>
-      (v.id === id && v.parts.some((p) => p.id === part || p.id === `${id}:${part}`)) ||
-      v.parts.some((p) => p.id === `${id}:${part}` || p.dock?.id === id),
-  );
+  craft(s).find((v) => v.parts.some((p) => p.own === id && p.was === part));
 const lost = (s: Sim): number => Object.values(s.u.crew).filter((c) => c.status === 'lost').length;
 const DEEP = ['luma', 'pip', 'rusk', 'thorn', 'mote', 'drift', 'cinder'];
 const doneContracts = (s: Sim): number => s.u.campaign?.contracts.filter((c) => c.state === 'done').length ?? 0;
@@ -61,12 +57,15 @@ export const CONTINGENCY: Mission[] = [
     },
     objectives: [
       {
+        allAlive: true,
+        target: 'station',
         id: 'dock',
         text: 'Dock with Haven while all three are alive',
         points: 35,
         check: (s) => 'docked:station' in s.u.flags && lost(s) === 0,
       },
       {
+        target: 'station',
         id: 'cargo',
         text: 'At least 250 kg of supplies aboard Haven',
         points: 35,
@@ -76,6 +75,7 @@ export const CONTINGENCY: Mission[] = [
         },
       },
       {
+        allAlive: true,
         id: 'alive',
         text: 'All three crew alive at day 10',
         points: 30,
@@ -115,8 +115,8 @@ export const CONTINGENCY: Mission[] = [
     },
     objectives: [
       { id: 'dock', text: 'Dock with the depot', points: 30, check: (s) => 'docked:depot' in s.u.flags },
-      { id: 'half', text: '2000 kg of methalox in the depot tank', points: 30, check: (s) => bulk(s) >= 2000 },
-      { id: 'full', text: '4500 kg of methalox in the depot tank', points: 40, check: (s) => bulk(s) >= 4500 },
+      { target: 'depot', id: 'half', text: '2000 kg of methalox in the depot tank', points: 30, check: (s) => bulk(s) >= 2000 },
+      { target: 'depot', id: 'full', text: '4500 kg of methalox in the depot tank', points: 40, check: (s) => bulk(s) >= 4500 },
     ],
   },
   {
@@ -160,6 +160,7 @@ export const CONTINGENCY: Mission[] = [
     },
     objectives: [
       {
+        target: 'argus',
         id: 'near',
         text: 'Crew within 60 m of Argus at under 1 m/s',
         points: 30,
@@ -180,6 +181,7 @@ export const CONTINGENCY: Mission[] = [
         },
       },
       {
+        target: 'argus',
         id: 'fixed',
         text: 'Argus generates power and has radio contact through a repaired antenna',
         points: 45,
@@ -189,6 +191,7 @@ export const CONTINGENCY: Mission[] = [
         },
       },
       {
+        allAlive: true,
         id: 'home',
         text: 'Everyone recovered alive after the repair',
         points: 25,
@@ -243,6 +246,7 @@ export const CONTINGENCY: Mission[] = [
         },
       },
       {
+        allAlive: true,
         id: 'home',
         text: 'Crew recovered alive after orbiting Luma',
         points: 40,
@@ -349,6 +353,7 @@ export const CONTINGENCY: Mission[] = [
         },
       },
       {
+        target: 'bolide',
         id: 'safe',
         text: 'The asteroid is on an orbit with periapsis above 100 km',
         points: 60,

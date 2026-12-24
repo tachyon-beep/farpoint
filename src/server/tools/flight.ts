@@ -1,14 +1,13 @@
 import { z } from 'zod';
-import { add, angleBetween, DEG, dot, len, norm, scale, type V3 } from '../../core/vec.ts';
+import { angleBetween, DEG, dot, len } from '../../core/vec.ts';
 import { latLonDir } from '../../core/bodies.ts';
 import { compile } from '../../core/expr.ts';
-import { kepler, orbitInfo } from '../../core/orbit.ts';
 import { type Autopilot } from '../../core/types.ts';
 import { resetPart } from '../../core/hazards.ts';
 import { def, massProps, topo, total } from '../../core/vessel.ts';
 import { altitude, bodyOf, MODES, noseOf, orbitOf, pitchHeading, relTarget, VARS } from '../../core/telemetry.ts';
-import { act, setAttitude } from '../../core/guidance.ts';
-import { lint, type Program } from '../../core/program.ts';
+import { nodeAim, act, setAttitude } from '../../core/guidance.ts';
+import { cautions, lint, type Program } from '../../core/program.ts';
 import { fireStage, separate, undock } from '../../core/structure.ts';
 import { command, num, F, bodyBy, brief, vessel, known, fail, pick, N, type Tool } from './shared.ts';
 
@@ -39,13 +38,7 @@ export const flightTools: Record<string, Tool> = {
         if (/target|dock/.test(a.attitude) && !v.target) fail(`'${a.attitude}' needs a target; call set_target first.`);
         if (a.attitude === 'dock' && !v.target?.port) fail("'dock' needs a target port; call set_target with port.");
         if (a.attitude === 'node') {
-          const n = v.nodes[0] ?? fail('No node planned.'),
-            b = bodyOf(u, v),
-            st = kepler(b.mu, v.r, v.v, n.ut - u.ut),
-            P = norm(st.v),
-            H = norm(orbitInfo(b.mu, st.r, st.v).h),
-            R: V3 = [P[1] * H[2] - P[2] * H[1], P[2] * H[0] - P[0] * H[2], P[0] * H[1] - P[1] * H[0]];
-          setAttitude(v, 'node', { vec: norm(add(add(scale(P, n.prograde), scale(H, n.normal)), scale(R, n.radial))) });
+          setAttitude(v, 'node', { vec: nodeAim(u, v) ?? fail('No node planned.') });
         } else setAttitude(v, a.attitude, a.attitude === 'hold' ? { vec: noseOf(v) } : {});
       }
       if (v.ap) {
@@ -85,7 +78,7 @@ export const flightTools: Record<string, Tool> = {
     roles: [...F, 'engineer'],
     input: z.object({ vessel: vessel.optional(), action: z.string(), part: z.string().optional(), value: num.optional() }),
     run: (s, a) => {
-      const v = a.action === 'antennas' ? pick(s, a.vessel) : command(s, a.vessel),
+      const v = a.action === 'antennas' ? pick(s, a.vessel) : command(s, a.vessel, a.action === 'reset'),
         ps = a.part ? v.parts.filter((p) => p.id === a.part || p.id.startsWith(a.part + '#')) : [];
       const need = (f: (p: (typeof ps)[number]) => unknown, what: string): typeof ps => {
         if (!a.part) fail(`${a.action} needs part.`);
@@ -258,6 +251,7 @@ export const flightTools: Record<string, Tool> = {
       s.sim.touch(v);
       return {
         accepted: true,
+        ...((w) => (w.length ? { warnings: w } : {}))(cautions(p as Program, v)),
         phases: (p as Program).phases.map((x, i) => x.name ?? `phase ${i}`),
         triggers: (p as Program).triggers?.length ?? 0,
         next: 'advance to run it',
@@ -320,8 +314,8 @@ export const flightTools: Record<string, Tool> = {
             }
           : {}),
         ...(v
-          ? u.vessels.includes(v)
-            ? { vessel: brief(s, v) }
+          ? s.sim.u.vessels.some((x) => x.id === v.id)
+            ? { vessel: brief(s, s.sim.find(v.id)!) }
             : { vessel: `${v.id} no longer exists` }
           : { vessels: u.vessels.filter((x) => x.kind === 'craft').map((x) => brief(s, x)) }),
       };

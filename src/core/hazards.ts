@@ -29,8 +29,12 @@ export type Grade = keyof typeof GRADES;
 
 /** Decides at launch what will fail and when; outcomes depend only on seed, launch number and part id. */
 export function assignFates(u: Universe, v: Vessel, grade: Grade): void {
+  const count = new Map<string, number>();
   for (const p of v.parts) {
-    const h = (k: string): number => hash01(u.sys.seed, `${u.launches}/${v.id}/${p.id}/${k}`);
+    const n = count.get(p.def) ?? 0;
+    count.set(p.def, n + 1);
+    p.key = `${u.mission.id}/${u.launches}/${v.id}/${p.def}/${n}`;
+    const h = (k: string): number => hash01(u.sys.seed, `${p.key}/${k}`);
     if (u.realism.engines && def(p).engine) p.gain = 1 + (h('gain') - 0.5) * 0.03;
     if (!u.realism.failures) continue;
     const r = risk(p);
@@ -95,7 +99,7 @@ export function resetPart(sim: Sim, v: Vessel, p: VPart): string {
   if (!REMOTE.has(p.fault)) return `${p.id}: a power cycle cannot fix '${p.fault}'.`;
   if (p.tries) return `${p.id}: already power cycled without effect.`;
   p.tries = 1;
-  if (hash01(sim.u.sys.seed, `reset/${v.id}/${p.id}`) > 0.35)
+  if (hash01(sim.u.sys.seed, `reset/${p.key}`) > 0.35)
     return `${p.id}: power cycle had no effect. Only a crew member on EVA can repair it.`;
   p.fault = undefined;
   p.tries = undefined;
@@ -107,7 +111,7 @@ export function resetPart(sim: Sim, v: Vessel, p: VPart): string {
 export function repairPart(sim: Sim, name: string, v: Vessel, p: VPart): string {
   const c = sim.u.crew[name];
   if (!p.fault || (p.fault === 'leak' && !p.told)) return `${p.id} has no known fault.`;
-  const key = `${name}>${v.id}/${p.id}`;
+  const key = `${name}>${p.key}`;
   if (c.role !== 'engineer') {
     if (sim.u.flags['tried:' + key]) return `${name} has already tried and failed; an engineer is needed.`;
     sim.u.flags['tried:' + key] = sim.u.ut;
@@ -275,3 +279,6 @@ export function signalDelay(u: Universe, v: Vessel, distance: number): number {
 }
 export type { V3 };
 export { sub };
+
+/** Whether anything aboard can act on commands: crew, or a working probe core. */
+export const canObey = (v: Vessel): boolean => crewOf(v).length > 0 || v.parts.some((p) => def(p).probe && p.fault !== 'dead');

@@ -10,6 +10,7 @@ import { command, num, S, vessel, known, fail, pick, type Tool, F } from './shar
 
 export const operationsTools: Record<string, Tool> = {
   science: {
+    inert: (a) => a.action === 'list',
     desc: 'action list: stored data and what can be measured here. run: use instruments (one part, or all). transmit: send stored data (needs link and charge).',
     roles: S,
     input: z.object({ vessel: vessel.optional(), action: z.enum(['list', 'run', 'transmit']), part: z.string().optional() }),
@@ -40,6 +41,7 @@ export const operationsTools: Record<string, Tool> = {
     },
   },
   crew: {
+    inert: (a) => a.action === 'roster',
     desc: 'action roster: all crew. crew_report, eva_report, sample (landed), flag (landed): done by crew aboard. repair: name goes on EVA to fix to_part, on to_vessel if given (within 60 m and 1 m/s); engineers always succeed. transfer: move a named crew member to another part or to a nearby or docked vessel (within 200 m and 2 m/s).',
     roles: S,
     input: z.object({
