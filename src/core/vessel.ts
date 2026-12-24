@@ -76,6 +76,10 @@ export function topo(c: Craft): Topo {
     if (up > 0.01) t.tops.push({ p, a: up, blunt: p.dir > 0 ? blunt : 1, z: p.pos[2] + half });
     if (down > 0.01) t.bottoms.push({ p, a: down, blunt: p.dir > 0 ? 1 : blunt, z: p.pos[2] - half });
   }
+  // An end hidden closely behind something at least as wide sees neither wind nor heat.
+  const stack = c.parts.filter((p) => !def(p).radial);
+  const open = (k: Cap, side: 1 | -1): boolean => !stack.some((q) => q !== k.p && def(q).d >= def(k.p).d && Math.hypot(q.pos[0] - k.p.pos[0], q.pos[1] - k.p.pos[1]) < 0.1 && side * (q.pos[2] - k.p.pos[2]) > 0 && Math.abs(q.pos[2] - k.z) - def(q).h / 2 < 1.2 * def(k.p).d);
+  t.tops = t.tops.filter((k) => open(k, 1)); t.bottoms = t.bottoms.filter((k) => open(k, -1));
   cache.set(c, t);
   return t;
 }
@@ -138,8 +142,8 @@ export interface Burn { e: VPart; d: PartDef; mdot: number; thrust: number; tank
 export function burns(c: Craft, throttle: number, atm: number): Burn[] {
   const t = topo(c), out: Burn[] = [];
   for (const e of t.engines) {
-    if (!e.on) continue;
-    const d = def(e), en = d.engine!, level = (en.fuel === 'solid' ? 1 : throttle) * e.limit;
+    if (!e.on || e.fault === 'shutdown' || e.fault === 'no ignitions left') continue;
+    const d = def(e), en = d.engine!, level = (en.fuel === 'solid' ? 1 : throttle > 0 && c.strict ? Math.max(en.min ?? 0, throttle) : throttle) * e.limit * (e.gain ?? 1) * (e.fault === 'low thrust' ? 0.6 : 1);
     if (level <= 0) continue;
     const tanks = supply(t, e, en.fuel);
     if (!tanks.length) continue;
@@ -179,7 +183,7 @@ export interface StageReport {
   dvVac: number; dvAsl: number; burnTime: number; ispVac: number; propellant: number;
 }
 const cloneCraft = (c: Craft): Craft => ({
-  parts: c.parts.map((p) => ({ ...p, res: { ...p.res } })), stages: c.stages.map((s) => [...s]), fuelLines: c.fuelLines, rev: 0,
+  parts: c.parts.map((p) => ({ ...p, res: { ...p.res } })), stages: c.stages.map((s) => [...s]), fuelLines: c.fuelLines, rev: 0, strict: c.strict,
 });
 
 /** Plays the staging sequence at full throttle and reports each stage. */
@@ -240,7 +244,7 @@ export function authority(v: Vessel, mp: MassProps, bs: Burn[], q: number, finGa
   const powered = total(v, 'ec') > 0.01, jets = v.rcs && total(v, 'mono') > 0;
   for (const p of v.parts) {
     const d = PARTS[p.def];
-    if (d.torque && powered) wheel += d.torque;
+    if (d.torque && powered && !p.fault) wheel += d.torque;
     if (d.rcs && jets) {
       const k = Math.abs(p.pos[2] - mp.com[2]), rad = Math.hypot(p.pos[0] - mp.com[0], p.pos[1] - mp.com[1]);
       rcs[0] += d.rcs.thrust * Math.max(k, rad * 0.7); rcs[1] += d.rcs.thrust * Math.max(k, rad * 0.7); rcs[2] += d.rcs.thrust * rad;

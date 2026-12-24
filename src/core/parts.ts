@@ -1,12 +1,13 @@
 /** Part catalogue. Masses in kg, propellant quantities in kg, electric charge (ec) in units. */
-export type Resource = 'methalox' | 'solid' | 'lh2' | 'mono' | 'xenon' | 'ec' | 'ablator' | 'ore';
-export const RESOURCES: Resource[] = ['methalox', 'solid', 'lh2', 'mono', 'xenon', 'ec', 'ablator', 'ore'];
-export type Category = 'command' | 'tank' | 'engine' | 'booster' | 'structure' | 'aero' | 'thermal' | 'recovery' | 'landing' | 'power' | 'control' | 'comms' | 'science' | 'docking' | 'industry';
+export type Resource = 'methalox' | 'solid' | 'lh2' | 'mono' | 'xenon' | 'ec' | 'ablator' | 'ore' | 'supplies';
+export const RESOURCES: Resource[] = ['methalox', 'solid', 'lh2', 'mono', 'xenon', 'ec', 'ablator', 'ore', 'supplies'];
+export type Category = 'command' | 'tank' | 'engine' | 'booster' | 'structure' | 'aero' | 'thermal' | 'recovery' | 'landing' | 'power' | 'control' | 'comms' | 'science' | 'docking' | 'industry' | 'crew';
 
 export interface EngineDef {
   /** Vacuum thrust, N. */ thrust: number; ispVac: number; ispAsl: number;
   /** Gimbal range, degrees. */ gimbal: number;
   fuel: Resource; /** Electric draw at full throttle, units/s. */ ec?: number;
+  /** Rated ignitions and lowest throttle, applied under realistic engine limits. */ ignitions?: number; min?: number;
   /** Charge generated at full throttle, units/s. */ alt?: number;
 }
 export interface PartDef {
@@ -27,6 +28,7 @@ export interface PartDef {
   rcs?: { thrust: number; isp: number };
   antenna?: { power: number; relay: boolean; rate: number };
   exp?: string; port?: number; drill?: number; refine?: number; wheel?: { speed: number };
+  /** Share of supplies recovered. */ recycle?: number; shelter?: boolean; rock?: boolean; /** Not offered in the catalogue. */ hidden?: boolean;
   /** Needs deploying before use. */ deploys?: boolean;
   desc: string;
 }
@@ -37,11 +39,11 @@ const eng = (thrust: number, ispVac: number, ispAsl: number, gimbal: number, fue
 const tank = (name: string, d: number, h: number, kg: number, cost: number): P => ({ name, cat: 'tank', mass: kg / 8, cost, d, h, res: { methalox: kg }, crash: 6, desc: `${kg} kg methalox` });
 
 const defs: Record<string, P> = {
-  'pod-1': { name: 'Wren capsule', cat: 'command', mass: 800, cost: 600, d: 1.25, h: 1.1, blunt: 0.25, crew: 1, torque: 5 * kN, crash: 14, maxTemp: 1750, res: { ec: 50, mono: 10 }, desc: 'One-seat re-entry capsule' },
-  'pod-3': { name: 'Albatross capsule', cat: 'command', mass: 2600, cost: 3800, d: 2.5, h: 1.9, blunt: 0.25, crew: 3, torque: 15 * kN, crash: 14, maxTemp: 1800, res: { ec: 150, mono: 60 }, desc: 'Three-seat re-entry capsule' },
-  'can-1': { name: 'Finch lander can', cat: 'command', mass: 600, cost: 1500, d: 1.25, h: 1.0, blunt: 0.8, crew: 1, torque: 3 * kN, crash: 8, maxTemp: 1000, res: { ec: 50, mono: 15 }, desc: 'Light one-seat vacuum cabin; will not survive re-entry' },
-  'can-2': { name: 'Heron lander can', cat: 'command', mass: 1400, cost: 3300, d: 2.5, h: 1.3, blunt: 0.8, crew: 2, torque: 8 * kN, crash: 8, maxTemp: 1000, res: { ec: 100, mono: 40 }, desc: 'Two-seat vacuum cabin; will not survive re-entry' },
-  'cabin-2': { name: 'Crew cabin', cat: 'command', mass: 1000, cost: 1200, d: 1.25, h: 1.9, crew: 2, crash: 8, maxTemp: 1200, desc: 'Two passenger seats, no controls' },
+  'pod-1': { name: 'Wren capsule', cat: 'command', mass: 800, cost: 600, d: 1.25, h: 1.1, blunt: 0.25, crew: 1, torque: 5 * kN, crash: 14, maxTemp: 1750, res: { ec: 50, mono: 10, supplies: 10 }, desc: 'One-seat re-entry capsule' },
+  'pod-3': { name: 'Albatross capsule', cat: 'command', mass: 2600, cost: 3800, d: 2.5, h: 1.9, blunt: 0.25, crew: 3, torque: 15 * kN, crash: 14, maxTemp: 1800, res: { ec: 150, mono: 60, supplies: 45 }, desc: 'Three-seat re-entry capsule' },
+  'can-1': { name: 'Finch lander can', cat: 'command', mass: 600, cost: 1500, d: 1.25, h: 1.0, blunt: 0.8, crew: 1, torque: 3 * kN, crash: 8, maxTemp: 1000, res: { ec: 50, mono: 15, supplies: 10 }, desc: 'Light one-seat vacuum cabin; will not survive re-entry' },
+  'can-2': { name: 'Heron lander can', cat: 'command', mass: 1400, cost: 3300, d: 2.5, h: 1.3, blunt: 0.8, crew: 2, torque: 8 * kN, crash: 8, maxTemp: 1000, res: { ec: 100, mono: 40, supplies: 30 }, desc: 'Two-seat vacuum cabin; will not survive re-entry' },
+  'cabin-2': { name: 'Crew cabin', cat: 'command', mass: 1000, cost: 1200, d: 1.25, h: 1.9, crew: 2, crash: 8, maxTemp: 1200, res: { supplies: 30 }, desc: 'Two passenger seats, no controls' },
   'probe-s': { name: 'Mite probe core', cat: 'command', mass: 50, cost: 650, d: 0.625, h: 0.3, probe: true, torque: 0.5 * kN, draw: 0.02, crash: 12, maxTemp: 1800, res: { ec: 15 }, desc: 'Small uncrewed controller' },
   'probe-m': { name: 'Magpie probe core', cat: 'command', mass: 120, cost: 1300, d: 1.25, h: 0.4, probe: true, torque: 2 * kN, draw: 0.04, crash: 12, maxTemp: 1800, res: { ec: 40 }, desc: 'Uncrewed controller, 1.25 m' },
   'probe-l': { name: 'Rook probe core', cat: 'command', mass: 400, cost: 3500, d: 2.5, h: 0.5, probe: true, torque: 12 * kN, draw: 0.08, crash: 12, maxTemp: 1800, res: { ec: 120 }, desc: 'Uncrewed controller, 2.5 m' },
@@ -142,10 +144,21 @@ const defs: Record<string, P> = {
   'dock-s': { name: 'Docking port S', cat: 'docking', mass: 20, cost: 300, d: 0.625, h: 0.2, port: 0.625, blunt: 0.8, desc: 'Docks only with the same size' },
   'dock-m': { name: 'Docking port M', cat: 'docking', mass: 50, cost: 280, d: 1.25, h: 0.3, port: 1.25, blunt: 0.8, desc: 'Docks only with the same size' },
 
+  'supplies-s': { name: 'Supply box', cat: 'crew', mass: 15, cost: 150, d: 0.5, h: 0.6, radial: true, res: { supplies: 100 }, desc: '100 kg supplies: 40 person-days' },
+  'supplies-m': { name: 'Supply module', cat: 'crew', mass: 110, cost: 700, d: 1.25, h: 1.2, res: { supplies: 900 }, desc: '900 kg supplies: 360 person-days' },
+  'recycler': { name: 'Recycler', cat: 'crew', mass: 250, cost: 2500, d: 1.25, h: 0.5, recycle: 0.65, desc: 'Cuts supply use by 65% while powered, 1.2 ec/s' },
+  'shelter': { name: 'Storm shelter', cat: 'crew', mass: 450, cost: 1500, d: 1.25, h: 0.6, shelter: true, desc: 'Cuts crew radiation dose to a quarter' },
+  'scanner': { name: 'Ore scanner', cat: 'science', mass: 60, cost: 2400, d: 0.5, h: 0.4, radial: true, exp: 'survey', desc: 'From a low orbit inclined 60 deg or more, maps ore for the whole body once transmitted' },
+  'claw': { name: 'Grapple', cat: 'docking', mass: 120, cost: 1100, d: 1.25, h: 0.6, port: 99, blunt: 0.8, desc: 'Grabs an asteroid like a docking port' },
+  'rock': { name: 'Asteroid', cat: 'structure', mass: 160000, cost: 0, d: 12, h: 12, port: 99, rock: true, hidden: true, crash: 1e9, maxTemp: 1e9, desc: 'Asteroid' },
+
   'drill': { name: 'Ore drill', cat: 'industry', mass: 250, cost: 1000, d: 0.6, h: 1.8, radial: true, drill: 0.35, deploys: true, desc: 'Extracts ore when landed, 5 ec/s' },
   'ore-tank': { name: 'Ore tank', cat: 'industry', mass: 200, cost: 300, d: 1.25, h: 0.7, res: { ore: 1500 }, desc: 'Launches empty; holds 1500 kg ore' },
   'refinery': { name: 'Refinery', cat: 'industry', mass: 1500, cost: 4500, d: 1.25, h: 1.4, refine: 0.5, desc: 'Turns ore into methalox at 90% yield, 8 ec/s' },
 };
+
+const LIMITS: Record<string, [ignitions: number, min: number]> = {'eng-ant': [99, 0.05], 'eng-spark': [8, 0.15], 'eng-side': [99, 0.05], 'eng-lift': [2, 0.35], 'eng-swivel': [3, 0.3], 'eng-loft': [10, 0.1], 'eng-spike': [4, 0.3], 'eng-skip': [4, 0.25], 'eng-main': [2, 0.4], 'eng-zephyr': [10, 0.1], 'eng-rhea': [4, 0.25], 'eng-mammoth': [1, 0.4], 'eng-nuclear': [20, 0.3], 'eng-ion': [999, 0.01]};
+for (const [id, [ignitions, min]] of Object.entries(LIMITS)) Object.assign(defs[id].engine!, { ignitions, min });
 
 export const PARTS: Record<string, PartDef> = Object.assign(Object.create(null), Object.fromEntries(
   Object.entries(defs).map(([id, p]) => [id, { id, maxTemp: 2000, crash: 7, ...p } as PartDef])));

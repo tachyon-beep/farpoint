@@ -101,7 +101,7 @@ function hash(x: number, y: number, z: number, s: number): number {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-function noise(x: number, y: number, z: number, s: number): number {
+export function noise3(x: number, y: number, z: number, s: number): number {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
   const fx = x - xi, fy = y - yi, fz = z - zi;
   const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
@@ -116,7 +116,7 @@ export function terrain(b: Body, d: V3): number {
   if (!b.surface) return 0;
   let h = 0, amp = 0.55, f = 2.2;
   for (let i = 0; i < 6; i++) {
-    h += amp * noise(d[0] * f + 17.3, d[1] * f - 5.1, d[2] * f + 9.7, b.seed * 31 + i);
+    h += amp * noise3(d[0] * f + 17.3, d[1] * f - 5.1, d[2] * f + 9.7, b.seed * 31 + i);
     amp *= 0.42; f *= 3.1;
   }
   h = clamp((h - 0.22) / 0.5, 0, 1);
@@ -165,6 +165,18 @@ export function biome(b: Body, r: V3, t: number): string {
   const x = h / b.relief;
   if (b.atm) return x > 0.55 ? 'Mountains' : x > 0.28 ? 'Highlands' : lat < 0.25 ? 'Equatorial plains' : 'Lowlands';
   return x > 0.55 ? 'Highlands' : x > 0.25 ? 'Midlands' : x > 0.06 ? 'Craters' : 'Mare';
+}
+
+/** Ore yield relative to the reference drill rate, 0.1 to 2.5. Polar ground of airless bodies is richest. */
+export function richness(b: Body, d: V3): number {
+  const n = noise3(d[0] * 5 + 3.3, d[1] * 5 - 7.7, d[2] * 5 + 1.9, b.seed * 97), pole = b.atm ? 0 : Math.max(0, Math.abs(d[2]) - 0.8) * 3;
+  return clamp(n * n * 2.4 + pole, 0.1, 2.5);
+}
+
+/** Richest ore near a point, with the slope there. */
+export function richest(b: Body, lat: number, lon: number, range: number): { latitude: number; longitude: number; richness: number; slope: number }[] {
+  const l = Array.from({ length: 600 }, (_, i) => { const r = range * Math.sqrt(i / 600), a = i * 2.399963, la = clamp(lat + r * Math.sin(a), -89.9, 89.9), lo = lon + (r * Math.cos(a)) / Math.cos(la * DEG), d = latLonDir(la, lo); return { latitude: +la.toFixed(3), longitude: +(((lo + 540) % 360 + 360) % 360 - 180).toFixed(3), richness: richness(b, d), slope: slope(b, d), wet: b.ocean && terrain(b, d) < 0 }; });
+  return l.filter((x) => !x.wet && x.slope < 12).sort((x, y) => y.richness - x.richness).slice(0, 3).map(({ wet, ...x }) => { void wet; return x; });
 }
 
 export interface Air { p: number; rho: number; T: number; sound: number }

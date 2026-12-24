@@ -22,12 +22,12 @@ export interface DesignReport {
 
 const near = (id: string): string => {
   const score = (a: string, b: string): number => { let s = 0; for (const tok of a.split(/[^a-z0-9]+/)) if (tok && b.includes(tok)) s += tok.length; for (const tok of b.split(/[^a-z0-9]+/)) if (tok.length > 2 && a.includes(tok)) s += tok.length; return s; };
-  const q = id.toLowerCase(), best = Object.values(PARTS).map((p) => ({ id: p.id, s: score(q, (p.id + ' ' + p.name + ' ' + p.cat).toLowerCase()) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 4);
+  const q = id.toLowerCase(), best = Object.values(PARTS).filter((p) => !p.hidden).map((p) => ({ id: p.id, s: score(q, (p.id + ' ' + p.name + ' ' + p.cat).toLowerCase()) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 4);
   return best.length ? ` Did you mean ${best.map((b) => b.id).join(', ')}?` : ' Use list_parts to see valid ids.';
 };
 
 /** Expands a design into parts. Symmetric copies are named id#1, id#2, ... */
-export function build(d: Design): { craft: Craft | null; errors: string[] } {
+export function build(d: Design, internal = false): { craft: Craft | null; errors: string[] } {
   const errors: string[] = [], made = new Map<string, VPart[]>(), parts: VPart[] = [];
   if (!Array.isArray(d.parts) || !d.parts.length) return { craft: null, errors: ['Design has no parts.'] };
   if (d.parts.length > 200) errors.push('Design exceeds 200 entries.');
@@ -35,7 +35,7 @@ export function build(d: Design): { craft: Craft | null; errors: string[] } {
     const pd = PARTS[dp.part];
     if (!dp.id || /[#\s]/.test(dp.id)) { errors.push(`Part ${i}: id must be non-empty without spaces or '#'.`); return; }
     if (made.has(dp.id)) { errors.push(`Duplicate part id '${dp.id}'.`); return; }
-    if (!pd) { errors.push(`'${dp.id}': unknown part '${dp.part}'.${near(String(dp.part))}`); return; }
+    if (!pd || (pd.hidden && !internal)) { errors.push(`'${dp.id}': unknown part '${dp.part}'.${near(String(dp.part))}`); return; }
     const fill = dp.fill ?? 1, res: VPart['res'] = {}, cap: VPart['cap'] = {};
     if (!(fill >= 0 && fill <= 1)) errors.push(`'${dp.id}': fill must be between 0 and 1.`);
     for (const [k, amount] of Object.entries(pd.res ?? {})) { cap[k as 'ec'] = amount; res[k as 'ec'] = k === 'ore' ? 0 : k === 'ec' || k === 'ablator' ? amount : amount * fill; }

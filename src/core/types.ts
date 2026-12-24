@@ -1,6 +1,9 @@
 import type { V3, Quat } from './vec.ts';
 import type { System } from './bodies.ts';
 import type { Resource } from './parts.ts';
+import type { Realism, Flare } from './environment.ts';
+import type { Fault } from './hazards.ts';
+import type { Campaign } from '../missions/campaign.ts';
 import type { Program } from './program.ts';
 import type { MissionState } from '../missions/types.ts';
 
@@ -20,9 +23,13 @@ export interface VPart {
   /** Present on the surviving port of a docked pair. */
   dock?: { other: string; name: string; id: string; stages: string[][]; fuelLines: [string, string][]; kind: Vessel['kind'] };
   /** Port will not capture before this time. */ cool?: number;
+  /** Failure already decided but not yet shown; never reported to callers. */ fate?: { fault: Fault; ut?: number; burn?: number };
+  fault?: Fault; /** Leak already announced. */ told?: boolean; /** Remote resets attempted. */ tries?: number;
+  /** Seconds burned, ignitions used, whether lit, and thrust scatter. */ burn?: number; starts?: number; lit?: boolean; gain?: number;
 }
 
-export interface Craft { parts: VPart[]; stages: string[][]; fuelLines: [string, string][]; /** Bumped when parts change. */ rev: number }
+/** `strict` applies ignition and throttle limits. */
+export interface Craft { strict?: boolean; parts: VPart[]; stages: string[][]; fuelLines: [string, string][]; /** Bumped when parts change. */ rev: number }
 
 export interface Attitude { mode: string; pitch?: number; heading?: number; vec?: V3 }
 export interface Node { id: number; ut: number; prograde: number; normal: number; radial: number }
@@ -33,7 +40,7 @@ export interface Autopilot {
 }
 
 export interface Vessel extends Craft {
-  id: string; name: string; kind: 'craft' | 'debris';
+  id: string; name: string; kind: 'craft' | 'debris' | 'rock';
   body: string; r: V3; v: V3; q: Quat; w: V3;
   /** Resting on the surface: body-fixed direction, radius and attitude. */
   ground: { dir: V3; rad: number; q: Quat; splash: boolean; tipped: boolean } | null;
@@ -46,10 +53,14 @@ export interface Vessel extends Craft {
   drive: { lat: number; lon: number; speed: number } | null;
   stats: { dv: number; maxQ: number; maxG: number; maxAlt: number; maxTemp: number };
   visited: string[];
+  /** Accumulated g strain and the end of any crew blackout. */ strain?: number; blackout?: number;
 }
 
 export interface SimEvent { ut: number; vessel?: string; type: string; msg: string; critical?: boolean }
-export interface CrewMember { name: string; status: 'aboard' | 'available' | 'lost' | 'recovered'; vessel?: string; /** Places reached aboard earlier vessels. */ been?: string[] }
+export interface CrewMember { name: string; status: 'aboard' | 'available' | 'lost' | 'recovered'; vessel?: string; /** Places reached aboard earlier vessels. */ been?: string[]; role: Role; /** Radiation dose; seconds without supplies. */ dose?: number; hungry?: number }
+export type Role = 'pilot' | 'engineer' | 'scientist';
+/** A command on its way to a distant vessel. */
+export interface Uplink { at: number; tool: string; args: Record<string, unknown>; vessel: string }
 
 export interface Universe {
   ut: number; sys: System; vessels: Vessel[]; events: SimEvent[]; nextId: number; nextDebris: number;
@@ -57,4 +68,6 @@ export interface Universe {
   science: { total: number; subjects: Record<string, number>; log: { ut: number; title: string; value: number; how: string }[] };
   spent: number; recovered: number; propellant: number; launches: number; flags: Record<string, number>;
   mission: MissionState;
+  realism: Realism; /** Flares set by the mission. */ flares: Flare[]; uplink: Uplink[]; campaign?: Campaign;
+  recoveries: { ut: number; vessel: string; crew: string[]; visited: string[]; launched: number }[];
 }

@@ -9,7 +9,7 @@ export function newVessel(u: Universe, craft: Craft, name: string, kind: Vessel[
   return {
     ...craft, id: id ?? `v${u.nextId++}`, name, kind, body, r: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], ground: null,
     throttle: 0, att: null, settled: true, rcs: false, push: null, target: null, nodes: [], ap: null, prog: null, launched: null, stageNo: 0,
-    launchMass: 0, cost: 0, link: { ok: true, via: 'direct', rate: 2 }, dead: false, drive: null,
+    launchMass: 0, cost: 0, strict: u.realism.engines, link: { ok: true, via: 'direct', rate: 2 }, dead: false, drive: null,
     stats: { dv: 0, maxQ: 0, maxG: 0, maxAlt: 0, maxTemp: 290 }, visited: [body],
   };
 }
@@ -49,7 +49,7 @@ function regroup(sim: Sim, v: Vessel, groups: VPart[][], kick: number): Vessel[]
     const target = i === 0 ? v : newVessel(u, c, '', 'debris', v.body, controllable ? undefined : `d${u.nextDebris++}`);
     if (i === 0) Object.assign(v, c);
     else {
-      target.kind = controllable ? 'craft' : 'debris';
+      target.kind = controllable ? 'craft' : c.parts.some((p) => def(p).rock) ? 'rock' : 'debris'; target.strict = v.strict;
       const n = u.vessels.filter((x) => x.name.startsWith(v.name)).length;
       target.name = controllable ? `${v.name} ${String.fromCharCode(65 + (n % 26))}` : `${v.name} debris`;
       target.launched = v.launched; target.visited = [...v.visited]; target.link = { ...v.link }; target.throttle = 0;
@@ -105,7 +105,7 @@ export function fireStage(sim: Sim, v: Vessel): string {
 /** Removes parts, loses their crew, and breaks the vessel where they were load-bearing. */
 export function destroy(sim: Sim, v: Vessel, ids: string[], why: string): void {
   const dead = new Set(ids), u = sim.u;
-  for (const p of v.parts) if (dead.has(p.id)) for (const c of p.crew) { u.crew[c] = { name: c, status: 'lost' }; sim.event(v, 'crew_lost', `${c} was lost.`, true); }
+  for (const p of v.parts) if (dead.has(p.id)) for (const c of p.crew) { u.crew[c] = { ...u.crew[c], status: 'lost' }; sim.event(v, 'crew_lost', `${c} was lost.`, true); }
   const rest = v.parts.filter((p) => !dead.has(p.id));
   for (const p of rest) if (p.dock && dead.has(p.dock.other)) delete p.dock;
   const label = ids.length > 6 ? `${ids.slice(0, 6).join(', ')} and ${ids.length - 6} more` : ids.join(', ');
@@ -264,9 +264,10 @@ export function proximity(sim: Sim, a: Vessel, b: Vessel): void {
       if (def(o).port !== def(p).port || o.dock || b.parts.some((x) => x.dock?.other === o.id)) continue;
       if ((p.cool ?? 0) > u.ut || (o.cool ?? 0) > u.ut) { near = true; continue; }
       const x = portPose(a, p.id)!, y = portPose(b, o.id)!, off = len(sub(y.r, x.r));
-      if (off < 2) near = true;
+      if (off < (def(p).port === 99 ? 8 : 2)) near = true;
       if (off < DOCK.range && dot(x.axis, y.axis) < -DOCK.align && speed < DOCK.speed) {
-        const host = massProps(a).m >= massProps(b).m ? a : b;
+        // An asteroid is always the passive side so the tug keeps its nose and identity.
+        const host = a.kind === 'rock' ? b : b.kind === 'rock' ? a : massProps(a).m >= massProps(b).m ? a : b;
         if (host === a) dock(sim, a, p.id, b, o.id); else dock(sim, b, o.id, a, p.id);
         return;
       }
@@ -280,6 +281,15 @@ export function proximity(sim: Sim, a: Vessel, b: Vessel): void {
   for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) best = Math.min(best, len(sub(add(scale(a0, 1 - i / 8), scale(a1, i / 8)), add(scale(b0, 1 - j / 8), scale(b1, j / 8)))));
   if (best > (ra + rb) * 0.9 || dot(rel, d) > 0) return;
   if (speed > 4) {
+    const rock = a.kind === 'rock' ? a : b.kind === 'rock' ? b : null, hit = rock === a ? b : a;
+    if (rock) {
+      // Ejecta double the momentum delivered by a hypervelocity impact.
+      const k = (2 * massProps(hit).m) / massProps(rock).m;
+      rock.v = add(rock.v, scale(sub(hit.v, rock.v), k)); sim.touch(rock);
+      sim.event(rock, 'impact_delivered', `${hit.name} struck ${rock.name} at ${speed.toFixed(0)} m/s, changing its velocity by ${(k * speed).toFixed(2)} m/s.`, true);
+      destroy(sim, hit, hit.parts.map((p) => p.id), 'hit the asteroid');
+      return;
+    }
     const why = `collided with another vessel at ${speed.toFixed(1)} m/s`;
     destroy(sim, a, a.parts.map((p) => p.id), why); destroy(sim, b, b.parts.map((p) => p.id), why);
     return;

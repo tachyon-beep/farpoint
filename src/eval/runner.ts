@@ -5,10 +5,10 @@ import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Assist } from '../missions/types.ts';
 import { serveHttp } from '../server/http.ts';
-import { type Role, Session } from '../server/session.ts';
+import { type RealismName, type Role, Session } from '../server/session.ts';
 
 export interface RunOptions {
-  mission: string; assist: Assist; seed: number; model: string; provider: 'anthropic' | 'openai';
+  mission: string; assist: Assist; realism?: RealismName; seed: number; model: string; provider: 'anthropic' | 'openai';
   baseUrl?: string; apiKey?: string; /** Roles of the agents; one director by default. */ team: Role[];
   /** Model replies allowed per agent. */ maxTurns: number; maxTokens: number; /** Conversation size at which old tool results are shortened. */ contextChars: number; outDir: string; port?: number;
 }
@@ -70,7 +70,7 @@ const prompt = (name: string, role: Role, team: string[]): string => `You are fl
 
 export async function run(o: RunOptions): Promise<{ file: string; result: Record<string, unknown> }> {
   mkdirSync(o.outDir, { recursive: true });
-  const session = new Session({ mission: o.mission, assist: o.assist, seed: o.seed, logDir: o.outDir });
+  const session = new Session({ mission: o.mission, assist: o.assist, seed: o.seed, realism: o.realism, logDir: o.outDir });
   session.locked = true;
   const http = await serveHttp(session, o.port ?? 0), port = (http.address() as AddressInfo).port, names = o.team.map((r, i) => (o.team.indexOf(r) === i ? r : `${r}-${i + 1}`));
   const transcript: unknown[] = [], usage = { input: 0, output: 0 }, started = Date.now();
@@ -101,7 +101,7 @@ export async function run(o: RunOptions): Promise<{ file: string; result: Record
             try {
               // Long coasts take real time to compute; the default client timeout is too short.
               const x = await a.mcp.callTool({ name: call.name, arguments: call.args as Record<string, unknown> }, undefined, { timeout: 3_600_000 });
-              text = (x.content as { text: string }[]).map((c) => c.text).join('\n'); bad = !!x.isError;
+              text = (x.content as { type: string; text?: string }[]).filter((c) => c.type === 'text').map((c) => c.text).join('\n'); bad = !!x.isError;
             } catch (e) { text = `Tool call failed: ${(e as Error).message}`; bad = true; }
             out.push({ call, text, error: bad }); transcript.push({ agent: a.name, tool: call.name, ok: !bad, result: text });
           }

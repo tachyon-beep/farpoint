@@ -3,7 +3,7 @@ import { bodyState } from './bodies.ts';
 import { type Conic, elementsToState, kepler, lambert, orbitInfo, timeToAnomaly, timeToRadius } from './orbit.ts';
 import type { Node, Universe, Vessel } from './types.ts';
 import { orbitFrame } from './telemetry.ts';
-import { type Patch, predict } from './predict.ts';
+import { nextEvent, type Patch, predict } from './predict.ts';
 
 type Burn = Pick<Node, 'ut' | 'prograde' | 'normal' | 'radial'>;
 export const conicOf = (u: Universe, v: Vessel): Conic => ({ body: v.body, t: u.ut, r: v.r, v: v.v });
@@ -28,14 +28,16 @@ export function closestApproach(u: Universe, v: Vessel, o: Vessel, span: number,
 }
 
 /** Cheapest two-burn intercept of a vessel about the same body. */
-export function planIntercept(u: Universe, v: Vessel, o: Vessel): { node: Burn; arrive: number; dv1: number; dv2: number } | null {
+export function planIntercept(u: Universe, v: Vessel, o: Vessel, within = Infinity): { node: Burn; arrive: number; dv1: number; dv2: number } | null {
   const b = u.sys.bodies[v.body], mu = b.mu, me = orbitInfo(mu, v.r, v.v, u.ut), it = orbitInfo(mu, o.r, o.v, u.ut);
   if (!Number.isFinite(me.period) || !Number.isFinite(it.period)) return null;
   const safe = b.radius + (b.atm?.height ?? b.relief) * 1.02, P = Math.max(me.period, it.period), hoh = Math.PI * Math.sqrt(((me.sma + it.sma) / 2) ** 3 / mu);
   const syn = Math.min(12 * P, Math.max(2 * P, 1 / Math.abs(1 / me.period - 1 / it.period + 1e-12)));
+  // Arrive before the target leaves this orbit or falls out of it.
+  const fate = nextEvent(u.sys, conicOf(u, o), true), last = Math.min(u.ut + within, fate.type === 'scan' || fate.type === 'none' ? Infinity : fate.t - 600);
   let best: { t: number; f: number; c: number; v1: V3; dv1: number; dv2: number } | null = null;
   const test = (t: number, f: number): void => {
-    if (t < u.ut + 30 || f < 60) return;
+    if (t < u.ut + 30 || f < 60 || t + f > last) return;
     const a = kepler(mu, v.r, v.v, t - u.ut), c = kepler(mu, o.r, o.v, t + f - u.ut), l = lambert(mu, a.r, c.r, f, me.h);
     if (!l) return;
     const dv1 = len(sub(l.v1, a.v)), dv2 = len(sub(c.v, l.v2)), cost = dv1 + dv2 + (t - u.ut) * 1e-4;
@@ -44,8 +46,8 @@ export function planIntercept(u: Universe, v: Vessel, o: Vessel): { node: Burn; 
     if (inbound && orbitInfo(mu, a.r, l.v1).pe < safe) return;
     best = { t, f, c: cost, v1: l.v1, dv1, dv2 };
   };
-  const step = P / 40;
-  for (let t = u.ut + 60; t < u.ut + syn * 1.1; t += step) for (let k = 0.35; k < 1.9; k += 0.08) test(t, hoh * k);
+  const span = Math.min(syn * 1.1, last - u.ut), step = Math.min(P / 40, Math.max(me.period / 24, span / 1500));
+  for (let t = u.ut + 60; t < u.ut + span; t += step) for (let k = 0.35; k < 1.9; k += 0.08) test(t, hoh * k);
   if (!best) return null;
   for (let s = 1, i = 0; i < 9; i++, s *= 0.5) { const { t, f } = best as { t: number; f: number }; for (const a of [-1, -0.5, 0, 0.5, 1]) for (const c of [-1, -0.5, 0, 0.5, 1]) test(t + a * s * step, f + c * s * hoh * 0.08); }
   const w = best as { t: number; f: number; v1: V3; dv1: number; dv2: number }, a = kepler(mu, v.r, v.v, w.t - u.ut);
@@ -287,10 +289,14 @@ export function planManeuver(u: Universe, v: Vessel, c: Conic, kind: Maneuver, a
     if (e <= 0) return 'That period is not reachable from this point.';
     const vn = norm(s.v); return toNode(c.t + dt, s.r, s.v, sub(scale(vn, Math.sqrt(b.mu * e)), s.v));
   }
-  const goal = R + value;
+  let goal = R + value;
   if (goal <= 0) return 'Value is below the centre of the body.';
   // Solve for the prograde burn that gives the wanted apsis.
   const f = (dv: number): number => { const q = orbitInfo(b.mu, s.r, add(s.v, scale(norm(s.v), dv))); return kind === 'set_apoapsis' ? q.ap : q.pe; };
+  // A value just past the burn point means: make this point the apsis.
+  if (Math.abs(goal / r - 1) < 0.02 && (kind === 'set_apoapsis' ? goal < r : goal > r)) goal = r;
+  // At a circular orbit the solution sits on a corner that bisection would run past.
+  if (Math.abs(goal / r - 1) < 1e-6) return toNode(c.t + dt, s.r, s.v, sub(scale(horiz, Math.sqrt(b.mu / r)), s.v));
   if (kind === 'set_apoapsis' ? goal < r * 0.99999 : goal > r * 1.00001) return `${kind}: the burn point is at ${((r - R) / 1000).toFixed(1)} km, so ${(value / 1000).toFixed(1)} km is on the wrong side of it. Burn at the opposite apsis.`;
   let lo = -len(s.v) * 0.999, hi = Math.sqrt((2 * b.mu) / r) - len(s.v) - 1e-6;
   if (kind === 'set_periapsis') hi = Math.max(hi, 0) + len(s.v);

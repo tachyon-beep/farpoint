@@ -11,14 +11,15 @@ export interface PartView {
   id: string; def: string; cat: string; pos: V3; dir: 1 | -1; az: number; d: number; h: number;
   /** 0 pointed, 1 flat top. */ blunt: number; radial: boolean; on: boolean; dep: number;
   /** Temperature as a fraction of the limit. */ heat: number;
+  /** Known malfunction, if any. */ fault: string | null;
 }
 /** One coasting arc: state r, v relative to `body` at time t, valid until end (null when open ended). */
 export interface PatchView { body: string; t: number; end: number | null; reason: string; r: V3; v: V3 }
 export interface VesselView {
-  id: string; name: string; kind: 'craft' | 'debris'; body: string; r: V3; v: V3; q: Quat; com: V3;
+  id: string; name: string; kind: 'craft' | 'debris' | 'rock'; body: string; r: V3; v: V3; q: Quat; com: V3;
   ground: boolean; situation: string; throttle: number; attitude: string; autopilot: string | null; rcs: boolean;
   /** Changes when parts change. */ rev: number; parts: PartView[]; stages: string[][];
-  crew: string[]; link: { ok: boolean; via: string };
+  crew: string[]; crewState: { name: string; role: string; /** 4 ill, 8 fatal. */ dose: number; hungryDays: number }[]; link: { ok: boolean; via: string };
   nodes: (Node & { dv: number })[]; patches: PatchView[]; target: string | null;
   resources: Record<string, { amount: number; capacity: number }>;
   /** Numeric telemetry in SI units and degrees; null when undefined. */ telemetry: Record<string, number | null>;
@@ -27,6 +28,9 @@ export interface VesselView {
 export interface StateView {
   session: number; ut: number; vessels: VesselView[]; events: SimEvent[];
   mission: { id: string; title: string; assist: string; finished: boolean; score: number; maxScore: number; objectives: { id: string; text: string; points: number; done: boolean }[] } | null;
+  realism: string;
+  environment: { flare: { level: number; until: number } | null; expected: { level: number; start: number; end: number }[]; /** Wind at the launch site by altitude, m/s; empty when calm. */ wind: { altitude: number; speed: number; from: number }[] };
+  campaign: { funds: number; reputation: number; science: number; tech: string[]; contracts: { id: number; title: string; brief: string; state: string; reward: number; deadline: number | null; note: string }[] } | null;
   messages: { ut: number; from: string; role: string; text: string }[];
   /** Index one past the newest frame. */ frameEnd: number;
 }

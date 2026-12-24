@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { MISSIONS } from './missions/library.ts';
 import type { Assist } from './missions/types.ts';
-import { type Role, ROLES, Session } from './server/session.ts';
+import { type RealismName, type Role, ROLES, Session } from './server/session.ts';
 
 const HELP = `farpoint <command>
 
@@ -19,12 +19,12 @@ const HELP = `farpoint <command>
                       [--team director,navigator,...] [--turns 200] [--repeat 1] [--context-chars 600000]
                       Key: ANTHROPIC_API_KEY or OPENAI_API_KEY
 
-Common options: --mission <id> --assist manual|standard|full --seed <n> --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
+Common options: --mission <id> --assist manual|standard|full --seed <n> --realism classic|realistic --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
 
 const { values: o, positionals: [cmd, ...rest] } = parseArgs({
   allowPositionals: true,
   options: {
-    mission: { type: 'string' }, assist: { type: 'string' }, seed: { type: 'string' }, lock: { type: 'boolean' }, 'log-dir': { type: 'string' }, port: { type: 'string' }, host: { type: 'string' }, 'allow-host': { type: 'string', multiple: true }, view: { type: 'string' },
+    mission: { type: 'string' }, assist: { type: 'string' }, seed: { type: 'string' }, realism: { type: 'string' }, lock: { type: 'boolean' }, 'log-dir': { type: 'string' }, port: { type: 'string' }, host: { type: 'string' }, 'allow-host': { type: 'string', multiple: true }, view: { type: 'string' },
     name: { type: 'string' }, role: { type: 'string' }, model: { type: 'string' }, provider: { type: 'string' }, 'base-url': { type: 'string' }, team: { type: 'string' }, turns: { type: 'string' }, 'context-chars': { type: 'string' }, repeat: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
@@ -32,9 +32,11 @@ const die = (m: string): never => { console.error(m); process.exit(2); };
 const int = (v: string | undefined, d: number, what: string): number => { const n = v === undefined ? d : Number(v); return Number.isInteger(n) ? n : die(`--${what} must be an integer`); };
 const assist = (o.assist ?? 'standard') as Assist;
 if (!['manual', 'standard', 'full'].includes(assist)) die('--assist must be manual, standard or full');
+const realism = (o.realism ?? 'classic') as RealismName;
+if (!['classic', 'realistic'].includes(realism)) die('--realism must be classic or realistic');
 if (o.mission && !MISSIONS.some((m) => m.id === o.mission)) die(`Unknown mission '${o.mission}'. Missions: ${MISSIONS.map((m) => m.id).join(', ')}`);
 const logDir = o['log-dir'] ?? fileURLToPath(new URL('../runs', import.meta.url)), port = int(o.port, 8420, 'port'), seed = int(o.seed, 1, 'seed');
-const session = (): Session => { const s = new Session({ mission: o.mission, assist, seed, logDir }); s.locked = !!o.lock; return s; };
+const session = (): Session => { const s = new Session({ mission: o.mission, assist, seed, realism, logDir }); s.locked = !!o.lock; return s; };
 
 switch (o.help ? 'help' : cmd) {
   case 'mcp': {
@@ -66,7 +68,7 @@ switch (o.help ? 'help' : cmd) {
     let bad = 0;
     for (const id of rest.length ? rest : Object.keys(REFERENCE)) {
       if (!(id in REFERENCE)) die(`No reference solution for '${id}'. Available: ${Object.keys(REFERENCE).join(', ')}`);
-      const t = performance.now(), r = runReference(id, seed, logDir), ok = r.objectives.every((x) => x.done);
+      const t = performance.now(), r = runReference(id, seed, logDir, realism), ok = r.objectives.every((x) => x.done);
       if (!ok) bad++;
       console.log(`${ok ? 'PASS' : 'FAIL'} ${id.padEnd(15)} score ${String(r.score).padStart(5)}  cost ${String(r.usage.netCost).padStart(6)}  days ${(r.usage.missionTime / 21549).toFixed(1).padStart(6)}  calls ${String(r.toolCalls).padStart(3)}  ${((performance.now() - t) / 1000).toFixed(1)} s${r.error ? '  ' + r.error : ''}`);
     }
@@ -88,7 +90,7 @@ switch (o.help ? 'help' : cmd) {
     if (!team.includes('director')) die('--team must include director, who starts and finishes missions');
     const { run } = await import('./eval/runner.ts');
     for (let i = 0; i < int(o.repeat, 1, 'repeat'); i++) {
-      const r = await run({ mission: o.mission ?? 'orbit', assist, seed: seed + i, model: o.model!, provider, baseUrl: o['base-url'], apiKey: provider === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY, team, maxTurns: int(o.turns, 200, 'turns'), maxTokens: 16000, contextChars: int(o['context-chars'], 600_000, 'context-chars'), outDir: logDir, port: o.port ? port : undefined });
+      const r = await run({ mission: o.mission ?? 'orbit', assist, realism, seed: seed + i, model: o.model!, provider, baseUrl: o['base-url'], apiKey: provider === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY, team, maxTurns: int(o.turns, 200, 'turns'), maxTokens: 16000, contextChars: int(o['context-chars'], 600_000, 'context-chars'), outDir: logDir, port: o.port ? port : undefined });
       console.log(JSON.stringify(r.result, null, 1)); console.log(`Transcript: ${r.file}`);
       if (r.result.error) process.exitCode = 1;
     }

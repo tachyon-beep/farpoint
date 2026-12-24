@@ -1,3 +1,4 @@
+import type { Realism } from '../core/environment.ts';
 import type { Sim } from '../core/sim.ts';
 export type Assist = 'manual' | 'standard' | 'full';
 export interface MissionState {
@@ -15,5 +16,5 @@ export interface Mission {
   /** Suggested minimum crew aboard. */ crewed: boolean;
   setup?: (s: Sim) => void; objectives: Objective[];
   /** Par values for the efficiency score. */ par: { cost: number; time: number };
-  team?: boolean;
+  team?: boolean; /** Hazards this mission always has. */ realism?: Partial<Realism>; campaign?: boolean;
 }

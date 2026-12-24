@@ -7,14 +7,20 @@ import type { Universe } from '../core/types.ts';
 import type { Assist } from '../missions/types.ts';
 import { missionById } from '../missions/library.ts';
 import { type Report, report, track } from '../missions/score.ts';
-import { TOOLS, ToolError } from './tools.ts';
+import { lint } from '../core/program.ts';
+import { CLASSIC, REALISTIC } from '../core/environment.ts';
+import { checkCommand, delayTo, TOOLS, ToolError } from './tools.ts';
 
 export const ROLES = ['director', 'pilot', 'navigator', 'engineer', 'scientist', 'observer'] as const;
 export type Role = (typeof ROLES)[number];
 export interface Client { name: string; role: Role; calls: number; errors: number; /** Messages already read. */ seen: number; online: boolean }
-export interface Result { ok: boolean; text: string; data?: unknown }
+export interface Result { ok: boolean; text: string; data?: unknown; /** PNG picture. */ image?: Buffer }
+export interface Poll { question: string; by: string; open: boolean; votes: Record<string, { vote: 'go' | 'no-go'; reason?: string }> }
+/** Tools whose effect must travel to the vessel by radio. */
+const BY_RADIO = new Set(['set_controls', 'stage', 'part_action', 'translate', 'upload_program', 'execute_node', 'autopilot', 'science', 'drive', 'transfer_resource']);
 export interface LogLine { n: number; tool: string; args: unknown; from: string; role: Role; ok: boolean; ut: number; hash: string; error?: string }
 
+export type RealismName = 'classic' | 'realistic';
 const RANK = { manual: 0, standard: 1, full: 2 } as const;
 /** Trims numbers to six significant digits so replies stay short; times keep their decimals. */
 const tidy = (_: string, v: unknown): unknown => (typeof v === 'number' ? (Number.isFinite(v) ? (Math.abs(v) < 1e-9 ? 0 : Math.abs(v) >= 1e5 ? Math.round(v * 10) / 10 : +v.toPrecision(6)) : null) : v);
@@ -36,37 +42,56 @@ export class Session {
   owner: Client = { name: 'local', role: 'director', calls: 0, errors: 0, seen: 0, online: true };
   calls = 0; errors = 0; toolUse: Record<string, number> = Object.create(null);
   /** Increments whenever a mission starts. */ serial = 0;
+  /** Rehearsals flown in this mission. */ rehearsals = 0;
+  poll: Poll | null = null;
+  private realismChoice: RealismName = 'classic';
   locked = false;
   /** Role of the caller being served. */ role: Role = 'director';
   logFile: string | null = null;
   private dir: string | null;
 
-  constructor(opts: { mission?: string; assist?: Assist; seed?: number; logDir?: string | null } = {}) {
+  constructor(opts: { mission?: string; assist?: Assist; seed?: number; realism?: RealismName; logDir?: string | null } = {}) {
     this.dir = opts.logDir ?? null;
     this.sim = new Sim(newUniverse(1));
-    this.start(opts.mission ?? 'sandbox', opts.assist ?? 'standard', opts.seed ?? 1);
+    this.start(opts.mission ?? 'sandbox', opts.assist ?? 'standard', opts.seed ?? 1, opts.realism ?? 'classic');
   }
 
-  start(mission: string, assist: Assist, seed: number): void {
+  get realism(): RealismName { return this.realismChoice; }
+  start(mission: string, assist: Assist, seed: number, realism: RealismName = 'classic'): void {
     const def = missionById(mission);
     if (!def) throw new ToolError(`No mission '${mission}'.`);
-    const u = newUniverse(seed);
+    this.realismChoice = realism;
+    const u = newUniverse(seed, { ...(realism === 'realistic' ? REALISTIC : CLASSIC), ...def.realism });
     u.mission = { id: mission, assist, seed, budget: def.budget, deadline: def.deadline, done: {}, failed: null, finished: false, vars: {}, watchedEvents: 0 };
     this.sim = new Sim(u);
     def.setup?.(this.sim);
-    u.events = []; this.sim.watch = track; this.sim.frames = [];
-    this.calls = 0; this.errors = 0; this.toolUse = Object.create(null); this.serial++; this.checkpoints.clear(); this.messages = [];
+    u.events = []; this.wire(); this.sim.frames = [];
+    if (u.campaign) track(this.sim);
+    this.calls = 0; this.errors = 0; this.toolUse = Object.create(null); this.serial++; this.checkpoints.clear(); this.messages = []; this.rehearsals = 0; this.poll = null;
     for (const c of this.clients.values()) { c.calls = 0; c.errors = 0; c.seen = 0; }
     if (this.dir) {
       mkdirSync(this.dir, { recursive: true });
       this.logFile = join(this.dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${mission}.jsonl`);
-      this.write({ header: true, version: 1, mission, assist, seed, designs: this.designs, started: new Date().toISOString() });
+      this.write({ header: true, version: 1, mission, assist, seed, realism, designs: this.designs, started: new Date().toISOString() });
     }
   }
-  restore(json: string): void { this.sim = new Sim(JSON.parse(json, (k, v) => (k === 'soi' && v === null ? Infinity : v)) as Universe); this.sim.watch = track; this.serial++; }
+  restore(json: string): void { this.sim = new Sim(JSON.parse(json, (k, v) => (k === 'soi' && v === null ? Infinity : v)) as Universe); this.wire(); this.serial++; }
 
-  report(): Report & { toolCalls: number; toolErrors: number; toolUse: Record<string, number>; agents: Client[]; stateHash: string } {
-    return { ...report(this.sim), toolCalls: this.calls, toolErrors: this.errors, toolUse: this.toolUse, agents: [...this.clients.values()], stateHash: this.sim.hash() };
+  /** Connects the simulator to scoring and to commands arriving by radio. */
+  private wire(): void {
+    this.sim.watch = (s) => track(s);
+    this.sim.deliver = (q) => { try { const out = TOOLS[q.tool].run(this, q.args, this.owner); return { ok: true, text: typeof out === 'string' ? out : JSON.stringify(out, tidy) }; } catch (e) { return { ok: false, text: (e as Error).message }; } };
+  }
+  /** A hazard-free copy for rehearsal; nothing done to it reaches the mission. */
+  rehearsalCopy(): Session {
+    const s = new Session({ mission: 'sandbox', assist: this.sim.u.mission.assist }), u = structuredClone(this.sim.u);
+    u.realism = { ...u.realism, failures: false, storms: false }; u.flares = [];
+    for (const v of u.vessels) for (const p of v.parts) p.fate = undefined;
+    s.sim = new Sim(u); s.wire(); s.designs = this.designs; return s;
+  }
+
+  report(): Report & { toolCalls: number; toolErrors: number; rehearsals: number; toolUse: Record<string, number>; agents: Client[]; stateHash: string } {
+    return { ...report(this.sim), toolCalls: this.calls, toolErrors: this.errors, rehearsals: this.rehearsals, toolUse: this.toolUse, agents: [...this.clients.values()], stateHash: this.sim.hash() };
   }
   private write(o: unknown): void { if (this.logFile) appendFileSync(this.logFile, JSON.stringify(o) + '\n'); }
 
@@ -85,9 +110,10 @@ export class Session {
       const parsed = (tool.input as z.ZodObject).strict().safeParse(args ?? {});
       if (!parsed.success) throw new ToolError(`Invalid arguments for ${name}: ` + parsed.error.issues.slice(0, 6).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ') + `. Accepted: ${signature(tool.input)}.`);
       ran = true; this.role = client.role;
-      const out = tool.run(this, parsed.data, client);
-      if (mutates && name !== 'advance' && !this.sim.u.mission.finished) track(this.sim);
-      res = typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: JSON.stringify(out, tidy), data: out };
+      const late = BY_RADIO.has(name) ? this.sendLater(name, parsed.data) : null, out = late ?? tool.run(this, parsed.data, client);
+      if (mutates && name !== 'advance' && !this.sim.u.mission.finished) track(this.sim, true);
+      if (out && typeof out === 'object' && 'png' in out) { const { png, ...rest } = out as { png: Buffer }; res = { ok: true, text: JSON.stringify(rest, tidy), data: rest, image: png }; }
+      else res = typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: JSON.stringify(out, tidy), data: out };
     } catch (e) {
       // Undo partial changes so a failed call never alters the simulation.
       if (save && ran) { this.sim = save.sim; this.sim.u = save.u; this.sim.reset(); this.designs = save.designs; this.messages = save.messages; }
@@ -104,6 +130,20 @@ export class Session {
     const unread = client === this.owner ? 0 : this.messages.length - client.seen;
     if (unread > 0) res.text += `\n[${unread} unread team message${unread > 1 ? 's' : ''}: call read_messages {"since":${client.seen}}]`;
     return res;
+  }
+
+  /** Queues a command when the vessel is uncrewed and at least a second of light away. Returns null when it acts at once. */
+  private sendLater(tool: string, args: Record<string, unknown>): Record<string, unknown> | null {
+    const u = this.sim.u;
+    if (!u.realism.comms || args.action === 'list') return null;
+    const list = u.vessels.filter((v) => v.kind === 'craft'), v = args.vessel === undefined ? (list.length === 1 ? list[0] : undefined) : this.sim.find(String(args.vessel));
+    if (!v || v.kind !== 'craft') return null;
+    const delay = delayTo(u, v);
+    if (delay < 1) return null;
+    checkCommand(this, v.id);
+    if (tool === 'upload_program' && args.program) { const p = typeof args.program === 'string' ? JSON.parse(args.program) : args.program, errs = lint(p, v, u.mission.assist); if (errs.length) throw new ToolError('Program rejected:\n- ' + errs.slice(0, 12).join('\n- ')); }
+    const at = u.ut + delay; u.uplink.push({ at, tool, args: { ...args, vessel: v.id }, vessel: v.id });
+    return { queued: tool, delay_s: delay, arrives_ut: at, note: `${v.name} is ${delay.toFixed(0)} light seconds away. The command runs on arrival; advance and read the command_received or command_failed event. For events there, upload a program in advance.` };
   }
 
   join(name: string, role: Role): Client {

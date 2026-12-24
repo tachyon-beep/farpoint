@@ -1,5 +1,6 @@
 import { type V3, add, clamp, cross, dot, len, madd, norm, qconj, qmul, qnorm, qrot, scale, sub } from './vec.ts';
 import { air, type Air, spin } from './bodies.ts';
+import { windVector } from './environment.ts';
 import { G0 } from './parts.ts';
 import type { Universe, Vessel } from './types.ts';
 import { authority, type Burn, burns, consume, def, draw, FIN_SLOPE, massProps, type MassProps, thrustTorque, topo, total } from './vessel.ts';
@@ -15,7 +16,7 @@ const ABLATION = 5e6;
 export const machDrag = (m: number): number => (m < 0.75 ? 1 : m < 1.1 ? 1 + (m - 0.75) * 3.4 : Math.max(1.05, 2.19 - (m - 1.1) * 0.42));
 const machLift = (m: number): number => (m < 1 ? 1 : Math.max(0.35, Math.pow(m, -0.7)));
 
-export interface TickResult { thrustDv: V3; accel: number; q: number; burning: boolean; overheated: string[]; ripped: string[] }
+export interface TickResult { thrustDv: V3; accel: number; q: number; burning: boolean; overheated: string[]; ripped: string[]; /** Angle of attack from the long axis, deg. */ alpha: number }
 
 /** Aerodynamic force and torque about the centre of mass, vessel frame. Drag is returned as an area so it can be integrated implicitly. */
 export function aero(v: Vessel, mp: MassProps, flow: V3, speed: number, a: Air): { force: V3; torque: V3; cda: number } {
@@ -57,7 +58,7 @@ export function aero(v: Vessel, mp: MassProps, flow: V3, speed: number, a: Air):
 
 export function tick(u: Universe, v: Vessel, dt: number): TickResult {
   const b = u.sys.bodies[v.body], mp = massProps(v), alt = len(v.r) - b.radius, a = air(b, alt), t = topo(v);
-  const res: TickResult = { thrustDv: [0, 0, 0], accel: 0, q: 0, burning: false, overheated: [], ripped: [] };
+  const res: TickResult = { thrustDv: [0, 0, 0], accel: 0, q: 0, burning: false, overheated: [], ripped: [], alpha: 0 };
   const atm = a.p / 101325, bs = burns(v, v.throttle, atm);
   // Propulsion.
   let ft = 0;
@@ -72,17 +73,19 @@ export function tick(u: Universe, v: Vessel, dt: number): TickResult {
     x.thrust *= f * met; ft += x.thrust * x.e.dir;
     u.propellant += x.mdot * dt * met;
     if (en.alt) { const lvl = v.throttle; for (const p of v.parts) if (p.cap.ec && p.res.ec! < p.cap.ec) { p.res.ec = Math.min(p.cap.ec, p.res.ec! + en.alt * lvl * dt); break; } }
+    x.e.burn = (x.e.burn ?? 0) + dt;
     live.push(x);
   }
   const nose = qrot(v.q, [0, 0, 1]), thrustA = scale(nose, ft / mp.m);
   res.burning = live.length > 0;
   res.thrustDv = scale(thrustA, dt);
   // Aerodynamics.
-  const wind = cross(spin(b), v.r), rel = sub(v.v, wind), speed = len(rel), inv = qconj(v.q);
+  const wind = add(cross(spin(b), v.r), windVector(u, b, v.r, alt)), rel = sub(v.v, wind), speed = len(rel), inv = qconj(v.q);
   let bodyF: V3 = [0, 0, 0], tau: V3 = thrustTorque(live, mp.com), cda = 0;
   const q = 0.5 * a.rho * speed * speed;
   if (a.rho > 0 && speed > 0.1) {
-    const f = aero(v, mp, qrot(inv, rel), speed, a);
+    const flow = qrot(inv, rel), f = aero(v, mp, flow, speed, a);
+    res.alpha = Math.asin(Math.min(1, Math.hypot(flow[0], flow[1]) / speed)) * 57.29578;
     bodyF = f.force; tau = add(tau, f.torque); cda = f.cda;
   }
   res.q = q;

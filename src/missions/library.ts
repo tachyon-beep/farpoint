@@ -6,6 +6,7 @@ import type { Vessel } from '../core/types.ts';
 import { crewOf, def } from '../core/vessel.ts';
 import { altitude, bodyOf, orbitOf } from '../core/telemetry.ts';
 import type { Mission } from './types.ts';
+import { CONTINGENCY } from './library2.ts';
 import { predict } from '../core/predict.ts';
 import { conicOf } from '../core/planner.ts';
 import { placeInOrbit } from './setup.ts';
@@ -237,4 +238,5 @@ function farside(s: Sim): number {
   return ((a + 540) % 360 + 360) % 360 - 180;
 }
 export { orbitInfo };
+MISSIONS.push(...CONTINGENCY);
 export const missionById = (id: string): Mission | undefined => MISSIONS.find((m) => m.id === id);

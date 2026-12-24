@@ -6,7 +6,7 @@ export interface ReplayResult { calls: number; match: boolean; divergedAt: numbe
 export function replay(file: string): ReplayResult {
   const lines = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)), head = lines[0];
   if (!head?.header) throw new Error('Not a Farpoint log: missing header line.');
-  const s = new Session({ mission: head.mission, assist: head.assist, seed: head.seed });
+  const s = new Session({ mission: head.mission, assist: head.assist, seed: head.seed, realism: head.realism });
   s.designs = head.designs ?? [];
   let diverged: number | null = null, calls = 0, expected = '';
   for (const l of lines.slice(1) as LogLine[]) {

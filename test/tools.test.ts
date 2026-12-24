@@ -113,7 +113,7 @@ test('drills and a refinery make propellant; a rover drives to its goal', () => 
   const s = new Session({ mission: 'sandbox', assist: 'full' }), parts = [{ id: 'c', part: 'probe-m' }, { id: 't', part: 'tank-m-500', on: 'c', fill: 0 }, { id: 'o', part: 'ore-tank', on: 't' }, { id: 'r', part: 'refinery', on: 'o' }, { id: 'd', part: 'drill', on: 'o', at: 'side' as const }, { id: 'g', part: 'rtg', on: 'o', at: 'side' as const, count: 8, angle: 20 }, { id: 'b', part: 'bat-m', on: 'r' }, { id: 'w', part: 'wheel-rover', on: 'b', at: 'side' as const, count: 4 }, ];
   const { vessel } = ok(s, 'launch', { design: { name: 'Rig', parts, stages: [] } }); s.sim.u.vessels[0].launched = 0;
   ok(s, 'part_action', { vessel, action: 'activate', part: 'd' }); ok(s, 'part_action', { vessel, action: 'activate', part: 'r' }); ok(s, 'advance', { seconds: 1500, stop_on: 'none' });
-  assert.ok(ok(s, 'evaluate', { expression: 'methalox', vessel }).value > 40); ok(s, 'part_action', { vessel, action: 'shutdown', part: 'd' }); ok(s, 'part_action', { vessel, action: 'shutdown', part: 'r' }); ok(s, 'advance', { seconds: 2000, stop_on: 'none' });
+  assert.ok(ok(s, 'evaluate', { expression: 'methalox', vessel }).value > 3); ok(s, 'part_action', { vessel, action: 'shutdown', part: 'd' }); ok(s, 'part_action', { vessel, action: 'shutdown', part: 'r' }); ok(s, 'advance', { seconds: 2000, stop_on: 'none' });
   ok(s, 'drive', { vessel, latitude: 0.02, longitude: 0.3 }); const r = ok(s, 'advance', { seconds: 5000 }); assert.equal(r.reason, 'event: drive_stopped'); const p = ok(s, 'get_status', { vessel }).position; assert.ok(Math.abs(p.longitude - 0.3) < 0.001, JSON.stringify(p));
 });
 

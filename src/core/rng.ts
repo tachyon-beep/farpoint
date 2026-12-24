@@ -8,3 +8,9 @@ export function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+/** Fixed value in 0..1 for a key; independent of when or how often it is asked for. */
+export function hash01(seed: number, key: string): number {
+  let h = (seed ^ 0x811c9dc5) >>> 0;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  return rng(h ^ (h >>> 15))();
+}

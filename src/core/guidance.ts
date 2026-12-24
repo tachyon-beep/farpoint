@@ -4,7 +4,7 @@ import { compile } from './expr.ts';
 import { kepler, orbitInfo, timeToRadius } from './orbit.ts';
 import type { Autopilot, Node, Universe, Vessel } from './types.ts';
 import { analyse, burns, def, dropped, massProps, netThrust, topo } from './vessel.ts';
-import { agl, airspeed, altitude, axes, bodyOf, noseOf, orbitFrame, orbitOf, portPose, portSide, relTarget, stopAgl, targetDir, VARS } from './telemetry.ts';
+import { agl, airflow, airspeed, fromPitchHeading, pitchHeading, altitude, axes, bodyOf, noseOf, orbitFrame, orbitOf, portPose, portSide, relTarget, stopAgl, targetDir, VARS } from './telemetry.ts';
 import type { Sim } from './sim.ts';
 import { fireStage, separate } from './structure.ts';
 import { planIntercept, closestApproach } from './planner.ts';
@@ -135,7 +135,9 @@ function runBurn(sim: Sim, v: Vessel, ap: Autopilot): number {
   const max = netThrust(burns(v, 1, air(bodyOf(u, v), altitude(u, v)).p / 101325));
   if (max <= 0) {
     v.throttle = 1;
+    const stages = v.stages.length;
     if (ap.autoStage) autoStage(sim, v);
+    if (v.stages.length < stages) { d.thrust = u.ut; return 0; }
     if (u.ut - d.thrust > 8) { v.throttle = 0; ap.note = `no thrust with ${left.toFixed(1)} m/s remaining (out of propellant, or engine not staged)`; return -1; }
     return 0;
   }
@@ -200,15 +202,24 @@ function ascent(sim: Sim, v: Vessel, ap: Autopilot): void {
     const az = Math.asin(ci), vo = Math.sqrt(b.mu / (b.radius + d.apo)), spin = ((2 * Math.PI) / b.rotPeriod) * b.radius * Math.cos(lat);
     const heading = (Math.atan2(vo * Math.sin(az) - spin, vo * Math.cos(az) * (d.south ? -1 : 1)) * 180) / Math.PI;
     const start = top ? 600 : 50, end = top ? top * 0.72 : Math.min(d.apo * 0.6, b.relief + 3000), h0 = d.h0 ??= alt;
-    let pitch = 90 * (1 - Math.pow(clamp((alt - h0 - start) / (end - start), 0, 1), 0.52));
+    let pitch = 90 * (1 - Math.pow(clamp((alt - h0 - start) / (end - start), 0, 1), top ? 0.6 : 0.52));
     if (top) pitch = Math.max(pitch, alt < top * 0.8 ? 4 : 0);
     const q = 0.5 * air(b, alt).rho * speed * speed;
     if (q > 3000 && speed > 80) { const fpa = Math.asin(clamp(dot(s, up) / speed, -1, 1)) * (180 / Math.PI); pitch = clamp(pitch, fpa - 4, fpa + 4); }
     // Hold the nose up if the vessel is falling back before reaching the target.
     if (dot(v.v, up) < 0 && alt < d.apo * 0.9 && o.pe < b.radius) pitch = Math.max(pitch, 25);
-    if (v.att?.mode === 'pitch_heading') { v.att.pitch = pitch; v.att.heading = heading; } else setAttitude(v, 'pitch_heading', { pitch, heading });
+    let aim = { pitch, heading };
+    if (q > 3000 && speed > 80) {
+      // Keep the angle of attack small in the actual airflow, which winds turn away from the flight path.
+      const f = norm(airflow(u, v)), want = fromPitchHeading(v.r, pitch, heading), off = Math.acos(clamp(dot(f, want), -1, 1)), max = (u.realism.winds ? 3.5 : 180) * (Math.PI / 180);
+      if (off > max) aim = pitchHeading(v.r, norm(add(f, scale(norm(sub(want, scale(f, dot(f, want)))), Math.tan(max)))));
+    }
+    if (v.att?.mode === 'pitch_heading') { v.att.pitch = aim.pitch; v.att.heading = aim.heading; } else setAttitude(v, 'pitch_heading', aim);
     const maxA = netThrust(burns(v, 1, air(b, alt).p / 101325)) / massProps(v).m;
     let thr = top && alt < top * 0.5 && maxA > 0 ? clamp((2.1 * g) / maxA, 0.2, 1) : 1;
+    // Climb and ease off before anything burns through.
+    const hot = v.parts.reduce((m, p) => Math.max(m, p.temp / def(p).maxTemp), 0);
+    if (top && hot > 0.8) { thr *= 0.35; v.att!.pitch = Math.max(v.att!.pitch!, 20); }
     const gap = b.radius + d.apo - o.ap;
     thr = Math.min(thr, clamp(gap / 4000, 0.05, 1));
     v.throttle = thr;
@@ -242,6 +253,13 @@ export function impact(u: Universe, v: Vessel, vel: V3 = v.v, r: V3 = v.r, t = u
     ut = t + dt; at = kepler(b.mu, r, vel, dt).r; h = surfaceHeight(b, norm(toFixed(b, at, ut)));
   }
   return { ut, ...latLon(b, at, ut) };
+}
+
+/** Engines with a throttle floor cannot run gently: switch them off well below it and on again above it. */
+function pulse(v: Vessel, want: number): number {
+  if (!v.strict) return want;
+  const on = topo(v).engines.filter((e) => e.on && !e.fault), min = Math.max(0, ...on.map((e) => def(e).engine!.min ?? 0));
+  return want < min * (v.throttle > 0 ? 0.45 : 1.25) ? 0 : want;
 }
 
 function land(sim: Sim, v: Vessel, ap: Autopilot): void {
@@ -287,7 +305,7 @@ function land(sim: Sim, v: Vessel, ap: Autopilot): void {
   if (ap.phase === 'brake') {
     setAttitude(v, 'surface_retrograde');
     const margin = stopAgl(u, v);
-    v.throttle = v.settled || dot(noseOf(v), s) < -0.95 * speed ? clamp(1 - (margin - 80) / (60 + 0.12 * h), 0, 1) : 0;
+    v.throttle = v.settled || dot(noseOf(v), s) < -0.95 * speed ? pulse(v, clamp(1 - (margin - 80) / (60 + 0.12 * h), 0, 1)) : 0;
     if (ap.autoStage) autoStage(sim, v);
     if (speed < 5 || h < 25) ap.phase = 'final';
     return;
@@ -301,7 +319,7 @@ function land(sim: Sim, v: Vessel, ap: Autopilot): void {
   const want = add(scale(up, az), lat);
   v.att = { mode: 'hold', vec: norm(want) };
   if (ap.autoStage) autoStage(sim, v);
-  v.throttle = power > 0 ? clamp(len(want) / power, 0, 1) : 0;
+  v.throttle = power > 0 ? pulse(v, clamp(len(want) / power, 0, 1)) : 0;
 }
 
 function rendezvous(sim: Sim, v: Vessel, ap: Autopilot): void {
@@ -310,7 +328,7 @@ function rendezvous(sim: Sim, v: Vessel, ap: Autopilot): void {
   const gap = len(t.r), rel = len(t.v);
   if (ap.phase === 'plan') {
     if (gap < 3000) { ap.phase = 'match'; return; }
-    const p = planIntercept(u, v, o);
+    const p = planIntercept(u, v, o, Number.isFinite(d.within) ? d.within : Infinity);
     if (!p) return finish(sim, v, 'No intercept found.', false);
     const n = nodeVector(bodyOf(u, v).mu, v.r, v.v, u.ut, p.node);
     aimBurn(sim, v, ap, n.dv, p.node.ut); ap.phase = 'transfer'; d.tca = p.arrive; return;
@@ -359,7 +377,7 @@ function docking(sim: Sim, v: Vessel, ap: Autopilot): void {
 
 /** Runs program and autopilot logic for the current instant. */
 export function guide(sim: Sim, v: Vessel): void {
-  if (v.dead || v.kind === 'debris') { v.throttle = 0; v.push = null; return; }
+  if (v.dead || v.kind !== 'craft') { v.throttle = 0; v.push = null; return; }
   if (v.prog && !v.prog.done) runProgram(sim, v);
   if (v.ap && sim.u.vessels.includes(v)) runAutopilot(sim, v);
   if (v.ground) v.push = null;
@@ -367,7 +385,7 @@ export function guide(sim: Sim, v: Vessel): void {
 
 /** Longest coast step that keeps this vessel's guidance responsive. */
 export function coastLimit(u: Universe, v: Vessel): number {
-  if (v.kind === 'debris' || v.dead) return Infinity;
+  if (v.kind !== 'craft' || v.dead) return Infinity;
   const pace = v.ground ? 60 : (0.01 * len(v.r)) / Math.max(1, len(v.v));
   let h = Infinity;
   if (v.prog && !v.prog.done) {

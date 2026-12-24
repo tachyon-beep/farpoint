@@ -1,12 +1,17 @@
 import { z } from 'zod';
 import { add, angleBetween, DEG, dot, len, norm, qconj, qrot, scale, sub, type V3 } from '../core/vec.ts';
-import { air, bodyAbs, bodyState, latLon, flattest, slope, surfaceHeight, latLonDir, terrain } from '../core/bodies.ts';
+import { air, bodyAbs, bodyState, latLon, flattest, richest, richness, slope, surfaceHeight, latLonDir, terrain } from '../core/bodies.ts';
 import { compile } from '../core/expr.ts';
 import { type Conic, kepler, orbitInfo } from '../core/orbit.ts';
-import { PARTS, RESOURCES, type PartDef } from '../core/parts.ts';
+import { PARTS, RESOURCES, type PartDef, type Resource } from '../core/parts.ts';
 import { check, costOf, type Design } from '../core/design.ts';
 import { STOCK } from '../core/stock.ts';
-import type { Autopilot, Node, Vessel } from '../core/types.ts';
+import type { Autopilot, Node, Universe, Vessel, VPart } from '../core/types.ts';
+import { activeFlare, DAY, dustFactor, inShadow, warnedFlares, wind } from '../core/environment.ts';
+import { appetite, doseRate, fit, type Grade, GRADES, loadLimit, RATION, reliability, repairPart, resetPart, signalDelay } from '../core/hazards.ts';
+import { abandon, accept, funds, lockedParts, lockOf, progress, research, TECH, UPKEEP } from '../missions/campaign.ts';
+import { renderMap, renderVessel } from './render.ts';
+import { stateView, systemView } from './views.ts';
 import { analyse, capacity, crewOf, def, massProps, topo, total } from '../core/vessel.ts';
 import { altitude, bodyOf, MODES, noseOf, orbitOf, pitchHeading, portPose, relTarget, targetDir, VARS } from '../core/telemetry.ts';
 import { act, burnTime, evalOn, impact, nodeVector, setAttitude, startNode } from '../core/guidance.ts';
@@ -16,7 +21,7 @@ import { lint, type Program } from '../core/program.ts';
 import { evaAllowed, EXPERIMENTS, forecast, moveCrew, powerRates, recover, sample, situation, transmit } from '../core/operations.ts';
 import { fireStage, separate, undock } from '../core/structure.ts';
 import { MISSIONS, missionById } from '../missions/library.ts';
-import { report } from '../missions/score.ts';
+import { realismName, report } from '../missions/score.ts';
 import type { Assist } from '../missions/types.ts';
 import { GUIDE } from './guide.ts';
 import type { Client, Role, Session } from './session.ts';
@@ -46,19 +51,23 @@ const command = (s: Session, id?: string): Vessel => {
   const v = pick(s, id);
   if (v.kind === 'debris') fail(`${v.name} is debris and has no controls.`);
   if (v.dead) fail(`${v.name} has no electric charge and cannot respond. Advance time to let solar panels recharge it, if it has any.`);
+  if (crewOf(v).length && s.sim.u.ut < (v.blackout ?? 0) && !v.parts.some((p) => def(p).probe)) fail(`The crew of ${v.name} are unconscious until UT ${v.blackout!.toFixed(0)}. Programs keep running.`);
   if (!crewOf(v).length) {
     if (!v.parts.some((p) => def(p).probe)) fail(`${v.name} has no crew aboard and no probe core, so nobody can operate it.`);
     if (!v.link.ok) fail(`NO SIGNAL: ${v.name} is out of contact (blocked line of sight, or out of antenna range). It keeps running its uploaded program. Advance until 'link == 1', or provide a relay.`);
   }
   return v;
 };
+/** Same check for commands that will travel by radio. */
+export const checkCommand = (s: Session, id: string): Vessel => command(s, id);
+export const delayTo = (u: Universe, v: Vessel): number => signalDelay(u, v, len(sub(add(bodyAbs(u.sys, v.body, u.ut).r, v.r), bodyAbs(u.sys, u.sys.home, u.ut).r)));
 const km = (m: number): number => Math.round(m) / 1000;
 const info = (d: PartDef): Record<string, unknown> => {
   const { id, name, cat, mass, cost, d: diameter, h, desc, maxTemp, crash } = d, e = d.engine;
   return {
     id, name, cat, mass, cost, diameter, height: h, mount: d.radial ? 'side' : 'stack', desc, maxTemp, crash, res: d.res, crew: d.crew, probe: d.probe, torque: d.torque, draw: d.draw,
-    engine: e && { thrustVac: e.thrust, thrustAsl: Math.round((e.thrust * e.ispAsl) / e.ispVac), ispVac: e.ispVac, ispAsl: e.ispAsl, gimbal: e.gimbal, fuel: e.fuel, kgPerSec: +(e.thrust / e.ispVac / 9.80665).toFixed(2), ec: e.ec },
-    chute: d.chute, solar: d.solar, gen: d.gen, antenna: d.antenna, port: d.port, leg: d.leg, fin: d.fin, rcs: d.rcs, drill: d.drill, refine: d.refine, wheel: d.wheel,
+    engine: e && { thrustVac: e.thrust, thrustAsl: Math.round((e.thrust * e.ispAsl) / e.ispVac), ispVac: e.ispVac, ispAsl: e.ispAsl, gimbal: e.gimbal, fuel: e.fuel, kgPerSec: +(e.thrust / e.ispVac / 9.80665).toFixed(2), ec: e.ec, ignitions: e.ignitions, min_throttle: e.min },
+    chute: d.chute, solar: d.solar, gen: d.gen, antenna: d.antenna, port: d.port, leg: d.leg, fin: d.fin, rcs: d.rcs, drill: d.drill, refine: d.refine, wheel: d.wheel, recycle: d.recycle, shelter: d.shelter,
   };
 };
 
@@ -96,6 +105,7 @@ export function status(s: Session, v: Vessel): Record<string, unknown> {
     next_stage: v.stages[0] ?? null, stages_left: v.stages.length,
     resources: Object.fromEntries(RESOURCES.filter((r) => capacity(v, r) > 0).map((r) => [r, `${total(v, r).toFixed(1)}/${capacity(v, r).toFixed(0)}`])),
     power: { generation: pr.gen, use: pr.use, sunlight: v.parts.some((p) => def(p).solar) ? pr.sun : undefined }, link: v.link.ok ? v.link.via : 'NO SIGNAL', crew: crewOf(v),
+    ...careOf(s, v),
     ...(v.nodes.length ? { nodes: v.nodes.map((n) => ({ ...n, dv: nodeDv(n), eta: n.ut - u.ut })) } : {}),
     ...(v.ap ? { autopilot: `${v.ap.kind}: ${v.ap.phase}` } : {}), ...(v.prog ? { program: v.prog.done ? 'finished' : `phase ${v.prog.phase} ${v.prog.src.phases[v.prog.phase]?.name ?? ''}`.trim() } : {}),
     ...(hit ? { impact: { ...ground(s, b.id, hit, hit.ut, conicOf(u, v)), ...(b.atm ? { note: 'ignores air; see predict_landing' } : {}) } } : {}),
@@ -110,6 +120,17 @@ function portInfo(v: Vessel, o: Vessel | null | undefined): Record<string, unkno
   const me = portPose(v, mine.id)!, d = sub(pose.r, me.r), rel = sub(v.v, o.v), ax = (x: V3): Record<string, number> => { const k = qrot(qconj(v.q), x); return { forward: k[2], right: k[0], up: k[1] }; }, along = -dot(d, pose.axis);
   return { my_port: mine.id, target_port: v.target!.port, port_distance: len(d), distance_along_port_axis: along, sideways_error: len(add(d, scale(pose.axis, along))), port_offset: ax(d), my_velocity_relative: ax(rel), ports_facing_error: 180 - angleBetween(me.axis, pose.axis) / DEG };
 }
+const known = (p: VPart): boolean => !!p.fault && (p.fault !== 'leak' || !!p.told);
+/** Hazard-related state, present only when relevant. */
+function careOf(s: Session, v: Vessel): Record<string, unknown> {
+  const u = s.sim.u, who = crewOf(v), bad = v.parts.filter(known), delay = delayTo(u, v);
+  return {
+    ...(bad.length ? { faults: bad.map((p) => `${p.id}: ${p.fault}`) } : {}), ...(delay >= 1 ? { signal_delay: delay } : {}),
+    ...(who.length && u.realism.lifeSupport ? { supplies_days: total(v, 'supplies') / (appetite(v) * DAY), ...(who.some((n) => u.crew[n].hungry) ? { days_without_food: Math.max(...who.map((n) => (u.crew[n].hungry ?? 0) / DAY)) } : {}) } : {}),
+    ...(who.length && u.realism.storms ? { radiation: { rate_per_day: doseRate(u, v), dose: Object.fromEntries(who.map((n) => [n, +(u.crew[n].dose ?? 0).toFixed(2)])) } } : {}),
+  };
+}
+const jet = (s: Session): string => { const u = s.sim.u, b = bodyBy(s, u.sys.home)!, l = [5000, 11000, 16000].map((h) => { const w = wind(u.sys.seed, b, h, u.ut); return `${Math.hypot(w.east, w.north).toFixed(0)} m/s at ${h / 1000} km`; }); return l.join(', '); };
 const brief = (s: Session, v: Vessel): Record<string, unknown> => {
   const u = s.sim.u, b = bodyOf(u, v), o = orbitOf(u, v), get = (k: string): number => VARS[k][1](u, v);
   return {
@@ -136,10 +157,13 @@ const load = (s: Session, d: unknown): Design => {
   const r = designSchema.safeParse(d);
   return r.success ? (r.data as Design) : fail('Invalid design: ' + r.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'design'}: ${i.message}`).join('; '));
 };
-const reportOf = (d: Design, crew?: number): Record<string, unknown> => {
+const reportOf = (d: Design, crew?: number, u?: Universe): Record<string, unknown> => {
   const { craft, stages, ...r } = check(d, crew);
   void craft;
-  return { ...r, stages: stages?.map((x) => ({ stage: x.stage, parts: x.parts, mass_start: x.massStart, mass_end: x.massEnd, twr_sea_level: x.twrAsl, twr_vac: x.twrVac, dv_vac: x.dvVac, dv_sea_level: x.dvAsl, burn_time: x.burnTime, isp_vac: x.ispVac })) };
+  const rel = craft && u?.realism.failures ? { standard: reliability(craft.parts, 'standard'), high_grade: reliability(craft.parts, 'high') } : undefined, locked = craft && u?.campaign ? lockedParts(u, craft) : [];
+  const eats = craft && u?.realism.lifeSupport && r.summary?.crewIncluded ? { life_support_days: total(craft, 'supplies') / (r.summary.crewIncluded * RATION * (1 - Math.max(0, ...craft.parts.map((p) => def(p).recycle ?? 0)))) } : {};
+  if (locked.length) r.warnings.push('Locked parts: ' + locked.join(', '));
+  return { ...r, ...eats, ...(rel ? { reliability: rel } : {}), stages: stages?.map((x) => ({ stage: x.stage, parts: x.parts, mass_start: x.massStart, mass_end: x.massEnd, twr_sea_level: x.twrAsl, twr_vac: x.twrVac, dv_vac: x.dvVac, dv_sea_level: x.dvAsl, burn_time: x.burnTime, isp_vac: x.ispVac })) };
 };
 
 const pilotPlan = (s: Session, v: Vessel, n: Omit<Node, 'id'>, addIt: boolean, extra: Record<string, unknown>): Record<string, unknown> => {
@@ -151,12 +175,12 @@ export const TOOLS: Record<string, Tool> = {
   __proto__: null as never,
   list_missions: { desc: 'List available missions with difficulty tier, budget and time limit.', reads: true, input: z.object({}), run: () => ({ missions: MISSIONS.map((m) => ({ id: m.id, title: m.title, tier: m.tier, crewed: m.crewed, budget: m.budget, deadline: m.deadline, team: m.team, objectives: m.objectives.length })) }) },
   start_mission: {
-    desc: 'Start a mission, discarding the current one. assist sets which tools are allowed: manual, standard (default) or full. seed changes orbital phases of the star system.', roles: ['director'],
-    input: z.object({ mission: z.string(), assist: z.enum(['manual', 'standard', 'full']).optional(), seed: num.int().optional() }),
+    desc: 'Start a mission, discarding the current one. realism: classic (nominal world) or realistic (failures, weather, life support, radiation, load and engine limits, signal delay). assist sets which tools are allowed: manual, standard (default) or full. seed changes orbital phases of the star system.', roles: ['director'],
+    input: z.object({ mission: z.string(), assist: z.enum(['manual', 'standard', 'full']).optional(), seed: num.int().optional(), realism: z.enum(['classic', 'realistic']).optional() }),
     run: (s, a) => {
       if (s.locked) fail(`This server is locked to mission '${s.sim.u.mission.id}'.`);
       if (!missionById(a.mission)) fail(`No mission '${a.mission}'. Missions: ${MISSIONS.map((m) => m.id).join(', ')}.`);
-      s.start(a.mission, a.assist ?? 'standard', a.seed ?? 1);
+      s.start(a.mission, a.assist ?? 'standard', a.seed ?? 1, a.realism ?? 'classic');
       return TOOLS.get_briefing.run(s, {}, s.owner);
     },
   },
@@ -164,7 +188,7 @@ export const TOOLS: Record<string, Tool> = {
     desc: 'Mission goal, objectives with points and completion, limits, hints, and resources used so far. Read this first.', reads: true, input: z.object({}),
     run: (s) => {
       const u = s.sim.u, m = u.mission, d = missionById(m.id)!, r = report(s.sim);
-      return { mission: d.id, title: d.title, brief: d.brief, assist: m.assist, seed: m.seed, ut: u.ut, deadline_ut: m.deadline, budget: m.budget, budget_left: m.budget - (u.spent - u.recovered), par: d.objectives.length ? { net_cost: d.par.cost, time: d.par.time, note: 'efficiency points reach their maximum at or below these' } : undefined, objectives: r.objectives, hints: d.hints, data: Object.keys(m.vars).length ? m.vars : undefined, vessels: u.vessels.filter((v) => v.kind === 'craft').map((v) => ({ id: v.id, name: v.name, body: v.body, crew: crewOf(v) })), finished: m.finished, failed: m.failed ?? undefined, next: r.objectives.length && r.objectives.every((o) => o.done) ? 'All objectives are done: call finish_mission.' : 'get_guide overview explains the simulator.' };
+      return { mission: d.id, title: d.title, brief: d.brief, assist: m.assist, realism: r.realism, seed: m.seed, ut: u.ut, deadline_ut: m.deadline, budget: m.budget, budget_left: m.budget - (u.spent - u.recovered), par: d.objectives.length ? { net_cost: d.par.cost, time: d.par.time, note: 'efficiency points reach their maximum at or below these' } : undefined, objectives: r.objectives, hints: d.hints, data: Object.keys(m.vars).length ? m.vars : undefined, vessels: u.vessels.filter((v) => v.kind === 'craft').map((v) => ({ id: v.id, name: v.name, body: v.body, crew: crewOf(v) })), finished: m.finished, failed: m.failed ?? undefined, next: r.objectives.length && r.objectives.every((o) => o.done) ? 'All objectives are done: call finish_mission.' : 'get_guide overview explains the simulator.' };
     },
   },
   get_guide: { desc: 'Reference manual. Topics: ' + Object.keys(GUIDE).join(', ') + '.', reads: true, input: z.object({ topic: z.enum(Object.keys(GUIDE) as [string, ...string[]]).optional() }), run: (_, a) => GUIDE[a.topic ?? 'overview']() },
@@ -183,17 +207,17 @@ export const TOOLS: Record<string, Tool> = {
         ...(b.id === sys.star ? {} : { longitude_of_noon_now: latLon(b, scale(bodyAbs(sys, b.id, ut).r, -1), ut).lon }),
         low_orbit_speed: Math.sqrt(b.mu / (b.radius + (b.atm?.height ?? b.relief) + 10000)), escape_speed_surface: Math.sqrt((2 * b.mu) / b.radius), stationary_orbit_radius: Math.cbrt((b.mu * b.rotPeriod ** 2) / (4 * Math.PI ** 2)),
         orbit: o && { sma: o.sma, eccentricity: o.ecc, inclination: o.inc / DEG, lan: o.lan / DEG, arg_periapsis: o.argp / DEG, period: 2 * Math.PI * Math.sqrt(o.sma ** 3 / sys.bodies[b.parent!].mu), angle_now: (Math.atan2(p[1], p[0]) / DEG + 360) % 360, distance_now: len(p) },
-        ...(d ? { terrain: { height: terrain(b, d), surface: surfaceHeight(b, d), water: b.ocean && terrain(b, d) < 0, slope: slope(b, d), gentlest_sites: flattest(b, a.latitude, a.longitude, a.range ?? 3, 5) } } : {}),
+        ...(d ? { terrain: { height: terrain(b, d), surface: surfaceHeight(b, d), water: b.ocean && terrain(b, d) < 0, slope: slope(b, d), ore_richness: `survey:${b.id}` in s.sim.u.flags ? richness(b, d) : 'unknown: survey this body from orbit first', ...(`survey:${b.id}` in s.sim.u.flags ? { richest_nearby: richest(b, a.latitude, a.longitude, a.range ?? 3) } : {}), gentlest_sites: flattest(b, a.latitude, a.longitude, a.range ?? 3, 5) } } : {}),
       };
     },
   },
   list_parts: {
-    desc: 'Part catalogue. Give category (command, tank, engine, booster, structure, aero, thermal, recovery, landing, power, control, comms, science, docking, industry) or part ids for full data; with neither, a one-line index.', reads: true,
+    desc: 'Part catalogue. Give category (command, tank, engine, booster, structure, aero, thermal, recovery, landing, power, control, comms, science, docking, industry, crew) or part ids for full data; with neither, a one-line index.', reads: true,
     input: z.object({ category: z.string().optional(), parts: z.array(z.string()).optional() }),
-    run: (_, a) => {
-      const all = Object.values(PARTS), cats = [...new Set(all.map((p) => p.cat))];
+    run: (s, a) => {
+      const all = Object.values(PARTS).filter((p) => !p.hidden), cats = [...new Set(all.map((p) => p.cat))];
       if (a.parts) return { parts: a.parts.map((id: string) => (PARTS[id] ? info(PARTS[id]) : { id, error: 'unknown part' })) };
-      if (!a.category) return all.map((p) => `${p.id} [${p.cat}] ${p.mass} kg, ${p.cost} funds, d${p.d}: ${p.desc}${p.engine ? `; ${p.engine.thrust / 1000} kN vac, isp ${p.engine.ispVac} vac / ${p.engine.ispAsl} sea level, ${p.engine.fuel}${p.res?.solid ? ` ${p.res.solid} kg` : ''}` : ''}${p.torque && p.cat === 'command' ? `; torque ${p.torque / 1000} kN m` : ''}`).join('\n');
+      if (!a.category) return all.map((p) => `${p.id} [${p.cat}] ${p.mass} kg, ${p.cost} funds, d${p.d}: ${p.desc}${p.engine ? `; ${p.engine.thrust / 1000} kN vac, isp ${p.engine.ispVac} vac / ${p.engine.ispAsl} sea level, ${p.engine.fuel}${p.res?.solid ? ` ${p.res.solid} kg` : ''}` : ''}${lockOf(s.sim.u, p.id) ? ` [locked: research ${lockOf(s.sim.u, p.id)}]` : ''}${p.torque && p.cat === 'command' ? `; torque ${p.torque / 1000} kN m` : ''}`).join('\n');
       const l = all.filter((p) => p.cat === a.category);
       return l.length ? { parts: l.map(info) } : fail(`No category '${a.category}'. Categories: ${cats.join(', ')}.`);
     },
@@ -201,26 +225,27 @@ export const TOOLS: Record<string, Tool> = {
   list_designs: {
     desc: 'List stock and saved designs, or return one design in full (JSON you can edit) with name.', reads: true, input: z.object({ name: z.string().optional() }),
     run: (s, a) => {
-      if (a.name) { const d = load(s, a.name); return { design: d, report: reportOf(d) }; }
+      if (a.name) { const d = load(s, a.name); return { design: d, report: reportOf(d, undefined, s.sim.u) }; }
       return { designs: [...s.designs, ...STOCK].map((d) => { const r = check(d); return { name: d.name, description: d.description, mass: r.summary?.mass, cost: r.summary?.cost, dv: r.summary?.dvVacTotal, crew: r.summary?.crewCapacity }; }) };
     },
   },
   check_design: {
     desc: 'Validate a design and report mass, cost, stability and per-stage delta-v, thrust-to-weight and burn time. Free and unlimited. crew is the head count assumed for mass (90 kg each; default as in launch). Set save to keep it by name.', roles: [...E, 'navigator', 'pilot', 'scientist'], input: z.object({ design: designInput, crew: num.int().min(0).max(20).optional(), save: z.boolean().optional() }),
     run: (s, a) => {
-      const d = load(s, a.design), r = reportOf(d, a.crew);
+      const d = load(s, a.design), r = reportOf(d, a.crew, s.sim.u);
       if (a.save && r.ok) { if (STOCK.some((x) => x.name.toLowerCase() === d.name.toLowerCase())) fail(`'${d.name}' is a stock design name; choose another name.`); s.designs = [d, ...s.designs.filter((x) => x.name !== d.name)]; }
       return { ...r, saved: !!a.save && r.ok };
     },
   },
   launch: {
     desc: 'Build a design and place it on the launch pad at latitude 0, longitude 0 (engines off; fire the first stage to go). crew is a head count or list of names; default fills no seats for vessels with a probe core, otherwise one seat.', roles: E,
-    input: z.object({ design: designInput, crew: z.union([num.int().min(0), z.array(z.string())]).optional(), name: z.string().max(60).optional() }),
+    input: z.object({ design: designInput, crew: z.union([num.int().min(0), z.array(z.string())]).optional(), name: z.string().max(60).optional(), quality: z.enum(['standard', 'high']).optional().describe('high: parts cost 40% more and fail a quarter as often') }),
     run: (s, a) => {
-      const u = s.sim.u, d = load(s, a.design), c = check(d);
+      const u = s.sim.u, d = load(s, a.design), c = check(d), grade = (a.quality ?? 'standard') as Grade;
       if (!c.ok || !c.craft) return fail('Design rejected: ' + c.errors.join(' '));
       if (u.vessels.some((v) => v.ground && v.launched === null)) fail(`The pad is occupied by ${u.vessels.find((v) => v.ground && v.launched === null)!.id}. Launch it or recover_vessel it first.`);
-      const cost = costOf(c.craft), left = u.mission.budget - (u.spent - u.recovered);
+      const locked = lockedParts(u, c.craft); if (locked.length) fail(`Locked parts: ${locked.join(', ')}. See the research tool.`);
+      const cost = costOf(c.craft) * GRADES[grade].cost, left = u.mission.budget - (u.spent - u.recovered);
       if (cost > left) fail(`${d.name} costs ${cost.toFixed(0)} but only ${left.toFixed(0)} funds remain.`);
       const free = Object.values(u.crew).filter((x) => x.status === 'available' || x.status === 'recovered').map((x) => x.name), seatN = c.summary!.crewCapacity;
       const crew = Array.isArray(a.crew) ? a.crew : free.slice(0, a.crew ?? (c.summary!.uncrewedControl ? 0 : Math.min(1, seatN)));
@@ -230,8 +255,8 @@ export const TOOLS: Record<string, Tool> = {
       if (!crew.length && !c.summary!.uncrewedControl) fail('This vessel has no probe core, so it needs at least one crew member.');
       const base = a.name ?? d.name; let title = base;
       for (let i = 2; u.vessels.some((x) => x.name.toLowerCase() === title.toLowerCase()); i++) title = `${base} ${i}`;
-      const v = s.sim.launch(c.craft, title, crew, cost);
-      return { vessel: v.id, name: v.name, cost, budget_left: left - cost, crew, stages: v.stages, warnings: c.warnings, next: 'Set attitude and throttle then stage, or upload_program, then advance.' };
+      const v = s.sim.launch(c.craft, title, crew, cost, grade);
+      return { vessel: v.id, name: v.name, cost, budget_left: left - cost, crew: crew.map((n: string) => `${n} (${u.crew[n].role})`), ...(u.realism.winds ? { wind_aloft: jet(s) } : {}), stages: v.stages, warnings: c.warnings, next: 'Set attitude and throttle then stage, or upload_program, then advance.' };
     },
   },
   get_status: {
@@ -242,7 +267,7 @@ export const TOOLS: Record<string, Tool> = {
     desc: 'Parts of a vessel with state (fuel, temperature, deployed, running), remaining stages with delta-v, and docking ports.', reads: true, input: z.object({ vessel: vessel.optional() }),
     run: (s, a) => {
       const v = pick(s, a.vessel), t = topo(v);
-      return { parts: v.parts.map((p) => { const d = def(p), r = Object.entries(p.res).filter(([, x]) => x! > 0).map(([k, x]) => `${k} ${x!.toFixed(1)}`).join(', '); return `${p.id}: ${p.def}${r ? ' [' + r + ']' : ''}${d.engine || d.gen?.fuel || d.drill || d.refine ? (p.on ? ' ON' : ' off') : ''}${d.chute ? ' ' + (p.dep ? ['', 'semi-open', 'open', 'cut'][p.dep] : p.used ? 'armed' : 'packed') : d.deploys ? (p.dep ? ' deployed' : ' stowed') : ''}${p.crew.length ? ' crew: ' + p.crew.join(', ') : ''}${p.data.length ? ` data: ${p.data.length}` : ''}${p.temp > 500 ? ` ${p.temp.toFixed(0)} K` : ''}${d.port ? (p.dock ? ` docked to ${p.dock.name}` : t.kids.get(p.id)!.length && p.at !== 'root' ? '' : ' free port') : ''}`; }), stages: v.stages, stage_dv: analyse(v, true).map((x) => ({ parts: x.parts, dv_vac: x.dvVac, burn_time: x.burnTime, twr_vac: x.twrVac })) };
+      return { parts: v.parts.map((p) => { const d = def(p), r = Object.entries(p.res).filter(([, x]) => x! > 0).map(([k, x]) => `${k} ${x!.toFixed(1)}`).join(', '); return `${p.id}: ${p.def}${r ? ' [' + r + ']' : ''}${d.engine || d.gen?.fuel || d.drill || d.refine ? (p.on ? ' ON' : ' off') : ''}${d.chute ? ' ' + (p.dep ? ['', 'semi-open', 'open', 'cut'][p.dep] : p.used ? 'armed' : 'packed') : d.deploys ? (p.dep ? ' deployed' : ' stowed') : ''}${p.crew.length ? ' crew: ' + p.crew.join(', ') : ''}${known(p) ? ` FAULT: ${p.fault}` : ''}${v.strict && d.engine?.ignitions && d.engine.ignitions < 99 ? ` ignitions ${p.starts ?? 0}/${d.engine.ignitions}` : ''}${p.data.length ? ` data: ${p.data.length}` : ''}${p.temp > 500 ? ` ${p.temp.toFixed(0)} K` : ''}${d.port ? (p.dock ? ` docked to ${p.dock.name}` : t.kids.get(p.id)!.length && p.at !== 'root' ? '' : ' free port') : ''}`; }), stages: v.stages, stage_dv: analyse(v, true).map((x) => ({ parts: x.parts, dv_vac: x.dvVac, burn_time: x.burnTime, twr_vac: x.twrVac })) };
     },
   },
   get_trajectory: {
@@ -304,7 +329,7 @@ export const TOOLS: Record<string, Tool> = {
   },
   stage: { desc: 'Fire the next stage.', roles: F, input: z.object({ vessel: vessel.optional() }), run: (s, a) => { const v = command(s, a.vessel); if (!v.stages.length) fail('No stages left.'); return { result: fireStage(s.sim, v), next_stage: v.stages[0] ?? null, vessels: s.sim.u.vessels.filter((x) => x.kind === 'craft').map((x) => `${x.id} ${x.name}`) }; } },
   part_action: {
-    desc: "Operate parts. Actions: legs_down, legs_up, solar_open, solar_close, antennas, chutes (arm), cut_chutes, rcs_on, rcs_off, self_right; with part: activate, shutdown (engine, fuel cell, drill, refinery), deploy, retract, separate (decoupler), undock (port), limit (with value 0-1).", roles: [...F, 'engineer'],
+    desc: "Operate parts. Actions: legs_down, legs_up, solar_open, solar_close, antennas, chutes (arm), cut_chutes, rcs_on, rcs_off, self_right; with part: reset (power cycle a failed antenna, panel, wheel or instrument; one try), activate, shutdown (engine, fuel cell, drill, refinery), deploy, retract, separate (decoupler), undock (port), limit (with value 0-1).", roles: [...F, 'engineer'],
     input: z.object({ vessel: vessel.optional(), action: z.string(), part: z.string().optional(), value: num.optional() }),
     run: (s, a) => {
       const v = a.action === 'antennas' ? pick(s, a.vessel) : command(s, a.vessel), ps = a.part ? v.parts.filter((p) => p.id === a.part || p.id.startsWith(a.part + '#')) : [];
@@ -313,6 +338,7 @@ export const TOOLS: Record<string, Tool> = {
         case 'activate': for (const p of need((q) => { const d = def(q); return d.engine || d.gen?.fuel || d.drill || d.refine; }, 'an engine, fuel cell, drill or refinery')) { if (def(p).drill && !p.dep) { p.dep = 1; v.rev++; } act(s.sim, v, 'activate:' + p.id); } break;
         case 'shutdown': for (const p of need((q) => { const d = def(q); return (d.engine && d.engine.fuel !== 'solid') || d.gen?.fuel || d.drill || d.refine; }, 'something that can be shut down')) p.on = false; break;
         case 'deploy': case 'retract': for (const p of need((q) => def(q).deploys, 'deployable')) p.dep = a.action === 'deploy' ? 1 : 0; v.rev++; break;
+        case 'reset': return { result: need((q) => q.fault, 'a part with a fault').map((p) => resetPart(s.sim, v, p)).join(' ') };
         case 'separate': separate(s.sim, v, need((q) => def(q).decouple, 'a decoupler or fairing')[0]); break;
         case 'limit': if (!(a.value >= 0 && a.value <= 1)) fail('limit needs value from 0 to 1.'); for (const p of need((q) => def(q).engine && !(def(q).engine!.fuel === 'solid' && q.on), 'an engine whose thrust can be limited (a burning solid motor cannot)')) p.limit = a.value; break;
         case 'undock': {
@@ -326,7 +352,7 @@ export const TOOLS: Record<string, Tool> = {
           if (torque < need1) fail(`Reaction wheels give ${(torque / 1000).toFixed(1)} kN m but ${(need1 / 1000).toFixed(1)} is needed to stand up.`);
           g.tipped = false; g.rad += massProps(v).com[2] - topo(v).bottomZ - topo(v).maxR; s.sim.level(v); break;
         }
-        default: if (!['legs_down', 'legs_up', 'solar_open', 'solar_close', 'antennas', 'chutes', 'cut_chutes', 'rcs_on', 'rcs_off'].includes(a.action)) fail(`Unknown action '${a.action}'. Actions: legs_down, legs_up, solar_open, solar_close, antennas, chutes, cut_chutes, rcs_on, rcs_off, self_right; with part: activate, shutdown, deploy, retract, separate, undock, limit.`); act(s.sim, v, a.action);
+        default: if (!['legs_down', 'legs_up', 'solar_open', 'solar_close', 'antennas', 'chutes', 'cut_chutes', 'rcs_on', 'rcs_off'].includes(a.action)) fail(`Unknown action '${a.action}'. Actions: legs_down, legs_up, solar_open, solar_close, antennas, chutes, cut_chutes, rcs_on, rcs_off, self_right; with part: reset (power cycle a failed antenna, panel, wheel or instrument; one try), activate, shutdown, deploy, retract, separate, undock, limit.`); act(s.sim, v, a.action);
       }
       s.sim.touch(v);
       return { result: `${a.action}${a.part ? ' ' + a.part : ''} done.` };
@@ -413,14 +439,14 @@ export const TOOLS: Record<string, Tool> = {
     run: (s, a) => { const v = pick(s, a.vessel); closed(v); const at = a.at ?? (a.kind === 'set_apoapsis' ? 'periapsis' : a.kind === 'set_periapsis' ? 'apoapsis' : 'now'), n = planManeuver(s.sim.u, v, afterNodes(s, v), a.kind, at, a.value); return typeof n === 'string' ? fail(n) : pilotPlan(s, v, n, a.add !== false, {}); },
   },
   plan_rendezvous: {
-    desc: 'Plan the first burn of a cheap two-burn intercept with the target vessel in the same sphere of influence. The second burn (matching speed) is made at arrival.', assist: 'standard', roles: N, input: z.object({ vessel: vessel.optional(), add: z.boolean().optional() }),
+    desc: 'Plan the first burn of a cheap two-burn intercept with the target vessel in the same sphere of influence. The second burn (matching speed) is made at arrival.', assist: 'standard', roles: N, input: z.object({ vessel: vessel.optional(), within: num.positive().optional().describe('Latest arrival, s from now'), add: z.boolean().optional() }),
     run: (s, a) => {
       const v = pick(s, a.vessel), u = s.sim.u; closed(v);
       const o = v.target?.kind === 'vessel' ? u.vessels.find((x) => x.id === v.target!.id)! : fail('Target a vessel first with set_target.');
       if (o.body !== v.body) fail(`${o.name} is near ${o.body}, not ${v.body}.`);
       if (o.ground) fail(`${o.name} is on the surface; land near it instead.`);
       if (v.nodes.length) fail('Remove existing nodes first.');
-      const p = planIntercept(u, v, o); if (!p) return fail('No intercept found within the search window.');
+      const p = planIntercept(u, v, o, a.within); if (!p) return fail('No intercept found within the search window.');
       const c = nodeVector(bodyOf(u, v).mu, v.r, v.v, u.ut, p.node), pass = closestApproach(u, v, o, (p.arrive - p.node.ut) * 1.3, { body: v.body, t: p.node.ut, r: c.r, v: add(c.v, c.dv) });
       return pilotPlan(s, v, p.node, a.add !== false, { arrival_ut: p.arrive, match_speed_dv: p.dv2, predicted_miss: pass.dist, note: 'A real burn misses by more; read target.closest_approach in get_status afterwards.' });
     },
@@ -444,7 +470,7 @@ export const TOOLS: Record<string, Tool> = {
   },
   autopilot: {
     desc: "Engage an autopilot, then advance. mode: ascent (altitude m, inclination deg), land (optional latitude, longitude; deorbits first), rendezvous (to within 90 m of the target vessel), match (cancel velocity relative to target), dock (needs RCS and target port), off.", assist: 'full', roles: F,
-    input: z.object({ vessel: vessel.optional(), mode: z.enum(['ascent', 'land', 'rendezvous', 'match', 'dock', 'off']), altitude: num.positive().optional(), inclination: num.min(0).max(180).optional(), latitude: num.min(-90).max(90).optional(), longitude: num.min(-180).max(180).optional() }),
+    input: z.object({ vessel: vessel.optional(), mode: z.enum(['ascent', 'land', 'rendezvous', 'match', 'dock', 'off']), altitude: num.positive().optional(), inclination: num.min(0).max(180).optional(), latitude: num.min(-90).max(90).optional(), longitude: num.min(-180).max(180).optional(), within: num.positive().optional().describe('rendezvous: latest arrival, s from now') }),
     run: (s, a) => {
       const v = command(s, a.vessel), u = s.sim.u, b = bodyOf(u, v);
       if (a.mode === 'off') { v.ap = null; v.throttle = 0; return { autopilot: 'off' }; }
@@ -461,7 +487,7 @@ export const TOOLS: Record<string, Tool> = {
       if (['rendezvous', 'match', 'dock'].includes(a.mode)) {
         const o = v.target?.kind === 'vessel' ? u.vessels.find((x) => x.id === v.target!.id)! : fail('Target a vessel first with set_target.');
         if (o.body !== v.body || o.ground) fail(`${o.name} is not in flight in the same sphere of influence.`);
-        if (a.mode === 'rendezvous') ap.phase = 'plan';
+        if (a.mode === 'rendezvous') { ap.phase = 'plan'; if (a.within) ap.data.within = a.within; }
         if (a.mode === 'dock') {
           const goal = o.parts.find((q) => q.id === v.target!.port) ?? fail('The target has no free docking port.');
           const mine = v.parts.find((p) => def(p).port && !p.dock && def(p).port === def(goal).port); if (!mine) return fail('This vessel has no free port of matching size.');
@@ -486,17 +512,109 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
   crew: {
-    desc: 'action roster: all crew. crew_report, eva_report, sample (landed), flag (landed): done by crew aboard. transfer: move a named crew member to another part or to a nearby or docked vessel (within 200 m and 2 m/s).', roles: S,
-    input: z.object({ vessel: vessel.optional(), action: z.enum(['roster', 'crew_report', 'eva_report', 'sample', 'flag', 'transfer']), name: z.string().optional(), to_vessel: z.string().optional(), to_part: z.string().optional() }),
+    desc: 'action roster: all crew. crew_report, eva_report, sample (landed), flag (landed): done by crew aboard. repair: name goes on EVA to fix to_part, on to_vessel if given (within 60 m and 1 m/s); engineers always succeed. transfer: move a named crew member to another part or to a nearby or docked vessel (within 200 m and 2 m/s).', roles: S,
+    input: z.object({ vessel: vessel.optional(), action: z.enum(['roster', 'crew_report', 'eva_report', 'sample', 'flag', 'repair', 'transfer']), name: z.string().optional(), to_vessel: z.string().optional(), to_part: z.string().optional() }),
     run: (s, a) => {
       const u = s.sim.u;
       if (a.action === 'roster') return { crew: Object.values(u.crew) };
       const v = pick(s, a.vessel), who = crewOf(v);
       if (!who.length) fail(`Nobody is aboard ${v.name}.`);
       if (a.action === 'transfer') { if (!a.name) fail(`Name the crew member. Aboard: ${who.join(', ')}.`); const to = a.to_vessel ? pick(s, a.to_vessel) : v; try { return { result: moveCrew(s.sim, v, a.name, to, a.to_part) }; } catch (e) { return fail((e as Error).message); } }
+      if (a.action === 'repair') {
+        const w = a.to_vessel ? pick(s, a.to_vessel) : v, no = evaAllowed(u, v) ?? evaAllowed(u, w);
+        if (no) fail(no);
+        if (w !== v && (w.body !== v.body || len(sub(w.r, v.r)) > 60 || len(sub(w.v, v.v)) > 1)) fail(`${w.name} is ${w.body === v.body ? len(sub(w.r, v.r)).toFixed(0) + ' m away at ' + len(sub(w.v, v.v)).toFixed(1) + ' m/s' : 'elsewhere'}; repair needs 60 m and 1 m/s.`);
+        const bad = w.parts.filter(known);
+        if (!a.to_part) fail(`Give to_part. Known faults on ${w.name}: ${bad.map((p) => `${p.id} (${p.fault})`).join(', ') || 'none'}.`);
+        const worker = a.name ?? who.find((n) => u.crew[n].role === 'engineer') ?? who[0];
+        if (!who.includes(worker)) fail(`${worker} is not aboard ${v.name}. Aboard: ${who.join(', ')}.`);
+        if (!fit(u, worker)) fail(`${worker} is too ill to go outside.`);
+        const l = w.parts.filter((p) => p.id === a.to_part || p.id.startsWith(a.to_part + '#'));
+        if (!l.length) fail(`No part '${a.to_part}' on ${w.name}.`);
+        return { result: l.map((p) => repairPart(s.sim, worker, w, p)) };
+      }
+      if (!who.some((n) => fit(u, n))) fail('Everyone aboard is too ill for this.');
       if (a.action !== 'crew_report') { const why = evaAllowed(u, v); if (why) fail(why); }
       if (a.action === 'flag') { if (!v.ground) fail('Land first.'); const k = 'flag:' + v.body; if (k in u.flags) return { result: 'A flag already stands here.' }; u.flags[k] = u.ut; s.sim.event(v, 'flag', `${who[0]} planted a flag on ${bodyOf(u, v).name}.`); return { result: 'Flag planted.' }; }
       return { result: sample(s.sim, v, a.action, v.parts.find((p) => p.crew.length)!) };
+    },
+  },
+  transfer_resource: {
+    desc: 'Move methalox, lh2, mono, xenon, ec, ore or supplies between two parts of one vessel (docked vessels count as one). Part names match all symmetric copies. Takes effect at once.', roles: [...F, 'engineer'],
+    input: z.object({ vessel: vessel.optional(), resource: z.enum(['methalox', 'lh2', 'mono', 'xenon', 'ec', 'ore', 'supplies']), from: z.string(), to: z.string(), amount: num.positive().optional().describe('kg (or charge units); default all that fits') }),
+    run: (s, a) => {
+      const v = command(s, a.vessel), r = a.resource as Resource, get = (id: string): VPart[] => { const l = v.parts.filter((p) => p.id === id || p.id.startsWith(id + '#')); return l.length ? l : fail(`No part '${id}' on ${v.name}. Parts holding ${r}: ${v.parts.filter((p) => p.cap[r]).map((p) => p.id).join(', ') || 'none'}.`); };
+      const from = get(a.from), to = get(a.to), have = from.reduce((n, p) => n + (p.res[r] ?? 0), 0), room = to.filter((p) => !from.includes(p)).reduce((n, p) => n + (p.cap[r] ?? 0) - (p.res[r] ?? 0), 0);
+      if (!to.some((p) => p.cap[r])) fail(`'${a.to}' cannot hold ${r}.`);
+      const move = Math.min(have, room, a.amount ?? Infinity);
+      if (move <= 0) fail(have <= 0 ? `'${a.from}' holds no ${r}.` : `'${a.to}' is full.`);
+      for (const p of from) if (p.res[r]) p.res[r] = p.res[r]! * (1 - move / have);
+      for (const p of to) if (p.cap[r] && !from.includes(p)) p.res[r] = (p.res[r] ?? 0) + ((p.cap[r]! - (p.res[r] ?? 0)) * move) / room;
+      s.sim.touch(v); s.sim.event(v, 'transfer', `${v.name}: moved ${move.toFixed(0)} of ${r} from ${a.from} to ${a.to}.`);
+      return { moved: move, from_left: have - move, to_now: to.reduce((n, p) => n + (p.res[r] ?? 0), 0) };
+    },
+  },
+  get_environment: {
+    desc: 'Weather and space weather: wind by altitude now and in the coming hours, dust on Rusk, solar flares in progress and expected within a day, and for a vessel its radiation and supplies.', reads: true, input: z.object({ vessel: vessel.optional(), body: z.string().optional() }),
+    run: (s, a) => {
+      const u = s.sim.u, v = a.vessel ? pick(s, a.vessel) : undefined, b = a.body ? bodyBy(s, a.body) ?? fail(`No body '${a.body}'.`) : v ? bodyOf(u, v) : u.sys.bodies[u.sys.home], f = activeFlare(u), top = b.atm?.height ?? 0;
+      const at = (t: number): Record<string, unknown> => ({ in_hours: (t - u.ut) / 3600, wind: [0, 0.03, 0.07, 0.12, 0.16, 0.2, 0.28, 0.4].map((h) => { const w = wind(u.sys.seed, b, h * top, t); return `${(h * top / 1000).toFixed(0)} km: ${Math.hypot(w.east, w.north).toFixed(0)} m/s from ${((Math.atan2(-w.east, -w.north) / DEG + 360) % 360).toFixed(0)}`; }) });
+      return {
+        realism: realismName(u.realism), ut: u.ut, body: b.id,
+        winds: !u.realism.winds ? 'calm (classic)' : !b.atm ? 'no atmosphere' : [0, 1, 2, 4, 8].map((h) => at(u.ut + h * 3600)), ...(b.id === 'rusk' && u.realism.winds ? { sunlight_through_dust: dustFactor(u, 'rusk') } : {}),
+        solar_flare: !u.realism.storms ? 'none (classic)' : f ? { strength: f.level, ends_ut: f.end } : 'quiet', flares_expected: warnedFlares(u).map((x) => ({ strength: x.level, starts_ut: x.start, ends_ut: x.end, dose_if_unprotected: (x.level * 4 * (x.end - x.start)) / DAY })),
+        ...(v ? { vessel: { id: v.id, in_shadow: inShadow(u, v), load_limit_kPa_deg: Number.isFinite(loadLimit(v)) ? loadLimit(v) / 1000 : 'not slender', ...careOf(s, v) } } : {}),
+      };
+    },
+  },
+  simulate: {
+    desc: 'Rehearse up to 12 tool calls on a copy of the mission without affecting it. The copy has no failures or flares, so real flights can differ. 12 rehearsals per mission. Example: {"steps":[{"tool":"stage"},{"tool":"advance","args":{"seconds":120}}]}', reads: true, roles: ['director', 'pilot', 'navigator', 'engineer'],
+    input: z.object({ steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.any()).optional() }).strict()).min(1).max(12) }),
+    run: (s, a, c) => {
+      if (s.sim.u.mission.id !== 'sandbox' && s.rehearsals >= 12) fail('All 12 rehearsals for this mission are used.');
+      for (const x of a.steps) if (!Object.hasOwn(TOOLS, x.tool) || ['simulate', 'start_mission', 'finish_mission', 'save_checkpoint', 'load_checkpoint', 'post_message', 'go_no_go'].includes(x.tool)) fail(`'${x.tool}' cannot be rehearsed.`);
+      const span = a.steps.reduce((n: number, x: { tool: string; args?: { seconds?: number } }) => n + (x.tool === 'advance' ? (x.args?.seconds ?? 86400) : 0), 0); if (span > 3e7) fail('Rehearsals are limited to 3e7 simulated seconds.');
+      s.rehearsals++;
+      const copy = s.rehearsalCopy(), out: unknown[] = [];
+      for (const x of a.steps) { const r = copy.call(x.tool, x.args ?? {}, { ...c, seen: Infinity }); out.push({ tool: x.tool, ok: r.ok, result: r.text.length > 1800 ? r.text.slice(0, 1800) + '...' : r.text }); if (!r.ok) break; }
+      return { rehearsal: true, left: s.sim.u.mission.id === 'sandbox' ? 'unlimited' : 12 - s.rehearsals, steps: out };
+    },
+  },
+  view_image: {
+    desc: 'Return a picture (PNG) for models that can see: view map (orbits around a body or vessel) or vessel (side view of the part stack). text output describes nothing beyond what other tools give.', reads: true,
+    input: z.object({ view: z.enum(['map', 'vessel']), focus: z.string().optional().describe('Body or vessel for the map'), span_km: num.positive().optional().describe('Half-width of the map'), vessel: vessel.optional() }),
+    run: (s, a) => {
+      const st = stateView(s);
+      if (a.view === 'vessel') { const v = pick(s, a.vessel ?? a.focus); return { png: renderVessel(st.vessels.find((x) => x.id === v.id)!), picture: `side view of ${v.name}` }; }
+      const v = a.focus && !bodyBy(s, a.focus) ? pick(s, a.focus) : a.focus ? null : a.vessel ? pick(s, a.vessel) : s.sim.u.vessels.find((x) => x.kind === 'craft'), focus = v ? v.id : a.focus ? bodyBy(s, a.focus)!.id : s.sim.u.sys.home;
+      return { png: renderMap(st, systemView(s), { focus, span: a.span_km ? a.span_km * 1000 : undefined }), picture: `map centred on ${v ? v.name : focus}, seen from the north` };
+    },
+  },
+  contracts: {
+    desc: 'Campaign only. action list: offers and active contracts with progress; accept or abandon with id (abandoning costs the penalty).', roles: ['director', 'engineer', 'navigator', 'pilot', 'scientist'], input: z.object({ action: z.enum(['list', 'accept', 'abandon']), id: num.int().optional() }),
+    run: (s, a, cl) => {
+      const u = s.sim.u, c = u.campaign ?? fail('Contracts exist only in the campaign mission.');
+      if (a.action !== 'list') { if (cl.role !== 'director') fail('Only the director signs contracts.'); if (a.id === undefined) fail('Give id.'); const r = a.action === 'accept' ? accept(s.sim, a.id) : abandon(s.sim, a.id); return typeof r === 'string' ? (a.action === 'accept' ? fail(r) : { result: r }) : { accepted: r.id, title: r.title, due_ut: r.deadline, reward: r.reward }; }
+      const day = (t: number): number => (t - u.ut) / DAY;
+      return { ut: u.ut, funds: funds(u), reputation: c.rep, upkeep_per_day: UPKEEP, offers: c.contracts.filter((x) => x.state === 'offered').map((x) => ({ id: x.id, title: x.title, brief: x.brief, reward: x.reward, penalty: x.penalty, reputation: x.rep, days_to_complete: x.days, offer_ends_in_days: day(x.expires) })), active: c.contracts.filter((x) => x.state === 'active').map((x) => ({ id: x.id, title: x.title, brief: x.brief, reward: x.reward, days_left: day(x.deadline!), progress: progress(s.sim, x).note })), finished: c.contracts.filter((x) => x.state === 'done' || x.state === 'failed').map((x) => `${x.id} ${x.title}: ${x.state}`), new_offers_in_days: day(c.nextOffer) };
+    },
+  },
+  research: {
+    desc: 'Campaign only. action list: technologies, their cost in science, prerequisites and parts; unlock with id spends science.', roles: ['director', 'engineer', 'scientist'], input: z.object({ action: z.enum(['list', 'unlock']), id: z.string().optional() }),
+    run: (s, a) => {
+      const u = s.sim.u, c = u.campaign ?? fail('Research exists only in the campaign mission.');
+      if (a.action === 'unlock') { const e = research(s.sim, a.id ?? fail('Give id.')); if (e) fail(e); }
+      return { science_available: u.science.total - c.sciSpent, technologies: Object.entries(TECH).map(([id, t]) => ({ id, about: t.about, cost: t.cost, needs: t.needs, known: c.tech.includes(id), parts: t.parts.join(', ') })) };
+    },
+  },
+  go_no_go: {
+    desc: 'Team poll. action call: open a poll with question. vote: answer go or no-go with an optional reason. status: read the result. Polls inform; they do not block commands.', input: z.object({ action: z.enum(['call', 'vote', 'status']), question: z.string().max(400).optional(), vote: z.enum(['go', 'no-go']).optional(), reason: z.string().max(400).optional() }),
+    run: (s, a, c) => {
+      if (a.action === 'call') { s.poll = { question: a.question ?? fail('Give question.'), by: c.name, open: true, votes: { [c.name]: { vote: 'go' } } }; s.messages.push({ n: s.messages.length + 1, ut: s.sim.u.ut, from: c.name, role: c.role, text: `GO/NO-GO POLL: ${a.question} Answer with go_no_go {"action":"vote"}.` }); }
+      const p = s.poll ?? fail('No poll has been called.');
+      if (a.action === 'vote') { p.votes[c.name] = { vote: a.vote ?? fail('Give vote.'), reason: a.reason }; if (a.vote === 'no-go') s.messages.push({ n: s.messages.length + 1, ut: s.sim.u.ut, from: c.name, role: c.role, text: `NO-GO: ${a.reason ?? 'no reason given'}` }); }
+      const team = [...s.clients.values()].filter((x) => x.online && x.role !== 'observer').map((x) => x.name), waiting = team.filter((n) => !(n in p.votes)), no = Object.entries(p.votes).filter((e) => e[1].vote === 'no-go');
+      return { question: p.question, called_by: p.by, result: no.length ? 'NO-GO' : waiting.length ? 'waiting' : 'GO', go: Object.entries(p.votes).filter((e) => e[1].vote === 'go').map((e) => e[0]), no_go: no.map(([n, v]) => ({ name: n, reason: v.reason })), waiting_for: waiting };
     },
   },
   drive: {

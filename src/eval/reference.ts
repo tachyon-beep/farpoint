@@ -1,6 +1,6 @@
 import { type Report } from '../missions/score.ts';
 import type { Assist } from '../missions/types.ts';
-import { Session } from '../server/session.ts';
+import { type RealismName, Session } from '../server/session.ts';
 import type { Design } from '../core/design.ts';
 
 /** Scripted pilot limited to the public tools. */
@@ -22,7 +22,7 @@ class Pilot {
     for (let i = 0; i < 60 && left > 1; i++) {
       r = this.my('advance', { until: cond, seconds: left });
       if (/condition/.test(r.reason)) return r;
-      if (/lost|failed|destroyed/.test(r.reason)) throw new Error(`while waiting for ${cond}: ${r.reason} ${r.events.slice(-3).join(' | ')}`);
+      if ((/crew_lost|failed/.test(r.reason) && !/contract/.test(r.reason)) || typeof r.vessel === 'string') throw new Error(`while waiting for ${cond}: ${r.reason} ${r.events.slice(-3).join(' | ')}`);
       left -= r.elapsed;
     }
     throw new Error(`condition never met: ${cond} (${r?.reason})`);
@@ -34,7 +34,8 @@ class Pilot {
       const r = this.my('advance', { seconds: left });
       const log = r.events.join('\n');
       if (/\] (autopilot_done|program_done|landed|splashdown):/.test(log)) return r;
-      if (/\] (crew_lost|vessel_lost|autopilot_failed|power_out|node_missed|mission_failed):/.test(log)) throw new Error(`${r.reason}: ${r.events.slice(-2).join(' | ')}`);
+      const gone = typeof r.vessel === 'string';
+      if (gone || /\] (crew_lost|autopilot_failed|power_out|node_missed|mission_failed):/.test(log)) throw new Error(`${r.reason}: ${r.events.slice(-2).join(' | ')}`);
       if (/elapsed/.test(r.reason)) break;
       left -= r.elapsed;
     }
@@ -42,10 +43,13 @@ class Pilot {
   }
   /** Coasts to the next sphere-of-influence change. */
   soi(max = 6e7): void {
-    for (let i = 0; i < 40; i++) { const r = this.my('advance', { seconds: max }); if (r.events.some((e: string) => /\] soi_change:/.test(e))) return; if (/elapsed|lost|failed|missed/.test(r.reason)) throw new Error(`no SOI change: ${r.reason}`); }
+    for (let i = 0; i < 40; i++) { const r = this.my('advance', { seconds: max }); if (r.events.some((e: string) => /\] soi_change:/.test(e))) return; if (/elapsed|lost|failed|missed/.test(r.reason) && !/contract/.test(r.reason)) throw new Error(`no SOI change: ${r.reason}`); }
   }
   /** Coasts to a body, passing through others on the way. */
   arrive(body: string): void { for (let i = 0; i < 8; i++) { this.soi(); if (this.my('get_status').body === body) return; } throw new Error(`never reached ${body}`); }
+  docked(seconds: number): void { const r = this.my('advance', { seconds }); if (!/docked/.test(r.reason)) throw new Error(`docking: ${r.reason} ${r.events.join(' | ')}`); if (!this.s.sim.u.vessels.some((v) => v.id === this.v)) this.v = this.s.sim.u.vessels.find((v) => v.parts.some((x) => x.id.startsWith(this.v + ':') || x.dock?.id === this.v))!.id; }
+  has(part: string): boolean { return this.my('get_parts').parts.some((x: string) => x.startsWith(part + ':')); }
+  fuel(part: string): number { return this.s.sim.u.vessels.find((v) => v.id === this.v)!.parts.find((x) => x.id === part)?.res.methalox ?? 0; }
   report(): void { this.until('link == 1 && charge > 0.4', 1e6); this.my('science', { action: 'run' }); this.until('link == 1', 1e6); this.my('science', { action: 'transmit' }); }
   ascend(altitude = 90000): void { this.my('autopilot', { mode: 'ascent', altitude }); this.finish(); }
   burn(): any { this.my('execute_node'); return this.finish(); }
@@ -88,6 +92,66 @@ const toLuma = (p: Pilot, periapsis: number): void => {
   p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.until('link == 1', 1e5);
 };
 
+/** Two-stage launcher with solid boosters used under several payloads. */
+const BASE: Design['parts'] = [
+  { id: 'sep1', part: 'dec-m', on: 'eng2' }, { id: 'tank1', part: 'tank-m-4000', on: 'sep1' }, { id: 'tank1b', part: 'tank-m-4000', on: 'tank1' }, { id: 'eng1', part: 'eng-swivel', on: 'tank1b' }, { id: 'fin', part: 'fin-l', on: 'eng1', at: 'side', count: 4 },
+  { id: 'sideDec', part: 'dec-side', on: 'tank1b', at: 'side', count: 2, angle: 45, offset: 0.6 }, { id: 'srb', part: 'srb-l', on: 'sideDec' }, { id: 'cone', part: 'nose-m', on: 'srb', at: 'top' },
+];
+/** Uncrewed docking freighter carrying the given parts between probe core and upper stage. */
+const freighter = (name: string, cargo: Design['parts'], last: string): Design => ({ name, parts: [
+  { id: 'brain', part: 'probe-m' }, { id: 'port', part: 'dock-m', on: 'brain', at: 'top' }, ...cargo, { id: 'mono', part: 'mono-m', on: last, fill: 0.4 }, { id: 'tank2', part: 'tank-m-4000', on: 'mono' }, { id: 'eng2', part: 'eng-loft', on: 'tank2' },
+  { id: 'rcs', part: 'rcs-quad', on: 'tank2', at: 'side', count: 4, angle: 45, offset: 1 }, { id: 'solar', part: 'solar-s', on: 'tank2', at: 'side', count: 4 }, { id: 'ant', part: 'ant-s', on: 'brain', at: 'side' }, ...BASE,
+], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2']] });
+const dockWith = (p: Pilot, id: string): void => { p.my('set_target', { target: id, port: 'port' }); p.my('autopilot', { mode: 'rendezvous' }); p.finish(); p.my('autopilot', { mode: 'dock' }); p.docked(5000); };
+
+/** Runs the campaign on small satellites, short passenger hops and home science, then moves outward. */
+function agency(p: Pilot): void {
+  const u = (): Pilot['s']['sim']['u'] => p.s.sim.u, offers = (): any[] => p.do('contracts', { action: 'list' }).offers, take = (id: number): void => { p.do('contracts', { action: 'accept', id }); }, wait = (days: number): void => { p.do('advance', { seconds: days * 21549, stop_on: 'none' }); };
+  const goal = (id: string): boolean => p.s.report().objectives.find((o) => o.id === id)!.done;
+  const probe = (big: boolean): Design => ({ name: 'Scout', parts: [
+    { id: 'core', part: 'probe-s' }, { id: 'tip', part: 'nose-s', on: 'core', at: 'top' }, { id: 'thermo', part: 'thermometer', on: 'core', at: 'side' }, { id: 'baro', part: 'barometer', on: 'core', at: 'side', angle: 180 }, { id: 'ant', part: 'ant-s', on: 'core', at: 'side', angle: 90 }, { id: 'bat', part: 'bat-s', on: 'core', at: 'side', angle: 270 },
+    { id: 'wide', part: 'adapter-sm', on: 'core' }, { id: 'tank2', part: 'tank-m-2000', on: 'wide' }, ...(big ? [{ id: 'tank3', part: 'tank-m-2000', on: 'tank2' }] : []), { id: 'solar', part: 'solar-s', on: 'tank2', at: 'side', count: 4 }, { id: 'eng2', part: 'eng-loft', on: big ? 'tank3' : 'tank2' }, { id: 'sep1', part: 'dec-m', on: 'eng2' }, ...[1, 2, 3, 4].map((i) => ({ id: 't' + i, part: 'tank-m-2000', on: i === 1 ? 'sep1' : 't' + (i - 1) })), { id: 'eng1', part: 'eng-swivel', on: 't4' }, { id: 'fin', part: 'fin-l', on: 'eng1', at: 'side', count: 4 },
+    { id: 'sideDec', part: 'dec-side', on: 't4', at: 'side', count: 2, angle: 45 }, { id: 'srb', part: 'srb-m', on: 'sideDec' }, { id: 'cone', part: 'nose-m', on: 'srb', at: 'top' },
+  ], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2']] });
+  const lab: Design = { name: 'Lab Hop', parts: [{ id: 'pod', part: 'pod-1' }, { id: 'chute', part: 'chute-nose', on: 'pod', at: 'top' }, { id: 'goo', part: 'goo', on: 'pod', at: 'side', count: 2 }, { id: 'thermo', part: 'thermometer', on: 'pod', at: 'side', angle: 90 }, { id: 'baro', part: 'barometer', on: 'pod', at: 'side', angle: 270 }, { id: 'shield', part: 'shield-m', on: 'pod' }, { id: 'sep', part: 'dec-m', on: 'shield' }, { id: 't1', part: 'tank-m-2000', on: 'sep' }, { id: 't2', part: 'tank-m-2000', on: 't1' }, { id: 'eng', part: 'eng-swivel', on: 't2' }, { id: 'fin', part: 'fin-m', on: 'eng', at: 'side', count: 4 }], stages: [['eng'], ['sep'], ['chute']] };
+  /** One crewed hop above the atmosphere, collecting whatever science is new on the way. */
+  const hop = (who: string): void => {
+    p.launch(lab, [who]); p.my('crew', { action: 'crew_report' }); p.my('upload_program', { program: { phases: [{ do: ['stage'], throttle: 'clamp(2.2/max(twr,0.1),0.2,1)', pitch: 89, heading: 90, until: 'apoapsis > 90000 || flameout == 1' }, { throttle: 0, attitude: 'surface_prograde', until: 'altitude > 70500' }] } });
+    p.until('altitude > 6000'); p.my('crew', { action: 'crew_report' }); p.until('altitude > 25000'); p.my('crew', { action: 'crew_report' }); p.until('altitude > 70500'); p.my('advance', { seconds: 1 });
+    p.my('science', { action: 'run' }); p.my('crew', { action: 'crew_report' }); p.my('crew', { action: 'eva_report' }); p.home();
+  };
+  const satellite = (c: any): void => {
+    take(c.id); const { pe, ap, inc } = c.params ?? u().campaign!.contracts.find((x) => x.id === c.id)!.params as Record<string, number>;
+    p.launch(probe(false)); p.my('autopilot', { mode: 'ascent', altitude: 90000, inclination: inc }); p.finish();
+    if (ap > 95000) p.node('plan_maneuver', { kind: 'set_apoapsis', at: 'periapsis', value: ap }); if (pe > 92000) p.node('plan_maneuver', { kind: 'set_periapsis', at: 'apoapsis', value: pe }); p.my('advance', { seconds: 300, stop_on: 'none' });
+    if (p.my('get_status').link !== 'NO SIGNAL') { p.my('science', { action: 'run' }); p.my('science', { action: 'transmit' }); }
+  };
+  hop('Cyrus');
+  for (let turn = 0; turn < 60 && u().ut < 200 * 21549; turn++) {
+    for (const t of ['docking', 'propulsion', 'electronics', 'landing', 'habitation']) p.s.call('research', { action: 'unlock', id: t });
+    if (['first', 'steady', 'established', 'research', 'reserve'].every(goal)) break;
+    const l = offers(), full = (id: number): any => u().campaign!.contracts.find((x) => x.id === id)!;
+    const sat = l.filter((c) => full(c.id).type === 'satellite' && full(c.id).params.inc < 60 && full(c.id).params.ap < 3e6).sort((a, b) => b.reward - a.reward)[0], ride = l.find((c) => full(c.id).type === 'passengers' && full(c.id).params.place === 'tellus:space');
+    const lunar = l.find((c) => full(c.id).type === 'science' && full(c.id).params.body === 'luma'), home = l.find((c) => full(c.id).type === 'science' && full(c.id).params.body === 'tellus' && full(c.id).params.amount < 14);
+    try {
+      if (home) take(home.id);
+      if (sat) satellite(sat);
+      else if (ride) { take(ride.id); for (let i = 0; i < full(ride.id).params.count; i++) hop(['Cyrus', 'Farah', 'Ivo'][i % 3]); }
+      else if (home) hop('Farah');
+      else if (lunar && !goal('beyond')) { take(lunar.id); }
+      else wait(2);
+    } catch (e) { if (process.env.FP_DEBUG) console.error('agency:', (e as Error).message.slice(0, 200)); if (/funds remain/.test((e as Error).message)) throw e; wait(1); }
+    // A probe past Luma serves both its science contracts and the outward goal.
+    if (!goal('beyond') && u().campaign!.contracts.some((c) => c.state === 'active' && c.type === 'science' && c.params.body === 'luma')) moonProbe(p, probe(true));
+  }
+  for (let i = 0; i < 40 && !p.s.report().objectives.every((o) => o.done); i++) { const c = offers().find((x) => { const f = u().campaign!.contracts.find((q) => q.id === x.id)!; return f.type === 'science' && f.params.body === 'luma'; }); if (c) { take(c.id); moonProbe(p, probe(true)); } else wait(4); }
+}
+function moonProbe(p: Pilot, d: Design): void {
+  d.parts.push({ id: 'goo', part: 'goo', on: 'tank2', at: 'side', count: 4, angle: 45 });
+  p.launch(d); p.ascend(90000); p.node('plan_transfer', { target: 'luma', periapsis: 30000 }); p.trim('luma', 30000, 3600); p.arrive('luma'); p.report();
+  p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); for (let i = 0; i < 6; i++) { p.report(); p.my('advance', { seconds: 700, stop_on: 'none' }); }
+}
+
 type Solve = (p: Pilot) => void;
 export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
   hop: { assist: 'manual', fly: (p) => { p.launch('Hopper'); p.my('set_controls', { attitude: 'up' }); p.my('stage'); p.until('flameout == 1', 100); p.my('stage'); p.my('part_action', { action: 'chutes' }); p.until('landed == 1', 3000); p.my('recover_vessel'); } },
@@ -113,7 +177,7 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
     p.launch({ name: 'Ferry', parts: [
       { id: 'pod', part: 'pod-1' }, { id: 'port', part: 'dock-m', on: 'pod', at: 'top' }, { id: 'pchute', part: 'chute-side', on: 'pod', at: 'side', count: 2 }, { id: 'brain', part: 'probe-m', on: 'pod' }, { id: 'shield', part: 'shield-m', on: 'brain' }, { id: 'sep2', part: 'dec-m', on: 'shield' },
       { id: 'mono', part: 'mono-m', on: 'sep2', fill: 0.4 }, { id: 'tank2', part: 'tank-m-2000', on: 'mono' }, { id: 'tank2b', part: 'tank-m-1000', on: 'tank2' }, { id: 'eng2', part: 'eng-loft', on: 'tank2b' }, { id: 'rcs', part: 'rcs-quad', on: 'tank2', at: 'side', count: 4, angle: 45, offset: 0.4 }, { id: 'solar', part: 'solar-s', on: 'tank2', at: 'side', count: 4 },
-      { id: 'sep1', part: 'dec-m', on: 'eng2' }, { id: 'tank1', part: 'tank-m-4000', on: 'sep1' }, { id: 'tank1b', part: 'tank-m-4000', on: 'tank1' }, { id: 'eng1', part: 'eng-swivel', on: 'tank1b' }, { id: 'fin', part: 'fin-m', on: 'tank1b', at: 'side', count: 4, offset: -1.5 },
+      { id: 'sep1', part: 'dec-m', on: 'eng2' }, { id: 'tank1', part: 'tank-m-4000', on: 'sep1' }, { id: 'tank1b', part: 'tank-m-4000', on: 'tank1' }, { id: 'eng1', part: 'eng-swivel', on: 'tank1b' }, { id: 'fin', part: 'fin-l', on: 'eng1', at: 'side', count: 4 },
       { id: 'sideDec', part: 'dec-side', on: 'tank1b', at: 'side', count: 2, angle: 45, offset: 0.6 }, { id: 'srb', part: 'srb-l', on: 'sideDec' }, { id: 'cone', part: 'nose-m', on: 'srb', at: 'top' },
     ], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2'], ['sep2'], ['pchute']] }, 1);
     p.ascend(90000);
@@ -131,7 +195,7 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
     p.launch({ name: 'Rescuer', parts: [
       { id: 'pod', part: 'pod-1' }, { id: 'chute', part: 'chute-nose', on: 'pod', at: 'top' }, { id: 'brain', part: 'probe-m', on: 'pod' }, { id: 'shield', part: 'shield-m', on: 'brain' }, { id: 'sep2', part: 'dec-m', on: 'shield' },
       { id: 'tank2', part: 'tank-m-4000', on: 'sep2' }, { id: 'eng2', part: 'eng-loft', on: 'tank2' }, { id: 'solar', part: 'solar-s', on: 'tank2', at: 'side', count: 4 },
-      { id: 'sep1', part: 'dec-m', on: 'eng2' }, { id: 'tank1', part: 'tank-m-4000', on: 'sep1' }, { id: 'tank1b', part: 'tank-m-4000', on: 'tank1' }, { id: 'eng1', part: 'eng-swivel', on: 'tank1b' }, { id: 'fin', part: 'fin-m', on: 'tank1b', at: 'side', count: 4, offset: -1.5 },
+      { id: 'sep1', part: 'dec-m', on: 'eng2' }, { id: 'tank1', part: 'tank-m-4000', on: 'sep1' }, { id: 'tank1b', part: 'tank-m-4000', on: 'tank1' }, { id: 'eng1', part: 'eng-swivel', on: 'tank1b' }, { id: 'fin', part: 'fin-l', on: 'eng1', at: 'side', count: 4 },
       { id: 'sideDec', part: 'dec-side', on: 'tank1b', at: 'side', count: 2, angle: 45, offset: 0.6 }, { id: 'srb', part: 'srb-l', on: 'sideDec' }, { id: 'cone', part: 'nose-m', on: 'srb', at: 'top' },
     ], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2'], ['sep2'], ['chute']] }, 0);
     p.ascend(90000); p.my('set_target', { target: 'stranded' }); p.node('plan_maneuver', { kind: 'match_plane' });
@@ -186,7 +250,7 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
       { id: 'core', part: 'probe-m' }, { id: 'chute', part: 'chute-nose', on: 'core', at: 'top' }, { id: 'thermo', part: 'thermometer', on: 'core', at: 'side' }, { id: 'grav', part: 'gravimeter', on: 'core', at: 'side', angle: 90 }, { id: 'ant', part: 'ant-s', on: 'core', at: 'side', angle: 180 }, { id: 'bat', part: 'bat-s', on: 'core', at: 'side', count: 4, angle: 240, offset: 0.05 },
       { id: 'shield', part: 'shield-m', on: 'core' }, { id: 'sep3', part: 'dec-m', on: 'shield' }, { id: 'tankL', part: 'tank-m-2000', on: 'sep3' }, { id: 'engL', part: 'eng-loft', on: 'tankL' }, { id: 'leg', part: 'leg-m', on: 'tankL', at: 'side', count: 4, offset: -0.5 }, { id: 'solar', part: 'solar-s', on: 'tankL', at: 'side', count: 6, angle: 20, offset: 0.4 },
       { id: 'sep2', part: 'dec-m', on: 'engL' }, { id: 'tank2', part: 'tank-m-4000', on: 'sep2' }, { id: 'eng2', part: 'eng-loft', on: 'tank2' }, { id: 'sep1', part: 'dec-m', on: 'eng2' }, { id: 'tank1', part: 'tank-m-4000', on: 'sep1' }, { id: 'tank1b', part: 'tank-m-4000', on: 'tank1' }, { id: 'eng1', part: 'eng-swivel', on: 'tank1b' },
-      { id: 'fin', part: 'fin-m', on: 'tank1b', at: 'side', count: 4, offset: -1.5 }, { id: 'sideDec', part: 'dec-side', on: 'tank1b', at: 'side', count: 2, angle: 45, offset: 0.6 }, { id: 'srb', part: 'srb-l', on: 'sideDec' }, { id: 'cone', part: 'nose-m', on: 'srb', at: 'top' },
+      { id: 'fin', part: 'fin-l', on: 'eng1', at: 'side', count: 4 }, { id: 'sideDec', part: 'dec-side', on: 'tank1b', at: 'side', count: 2, angle: 45, offset: 0.6 }, { id: 'srb', part: 'srb-l', on: 'sideDec' }, { id: 'cone', part: 'nose-m', on: 'srb', at: 'top' },
     ], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2'], ['sep2', 'engL'], ['sep3'], ['chute']] });
     p.ascend(90000); p.node('plan_transfer', { target: 'pip', periapsis: 15000 }); p.trim('pip', 15000, 3600); p.arrive('pip'); p.trim('pip', 15000, 600);
     p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.until('link == 1'); const site = p.do('get_body', { body: 'pip', latitude: 5, longitude: 40 }).terrain.gentlest_sites[0];
@@ -204,6 +268,62 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
     for (;;) { const st = p.my('get_parts'); if (st.stages.length <= 1) break; p.until('link == 1', 1e5); p.my('stage'); }
     p.until('link == 1', 1e5); p.my('autopilot', { mode: 'land' }); p.finish(1e5); p.report();
   } },
+  resupply: { assist: 'full', fly: (p) => {
+    p.launch(freighter('Mule', [{ id: 'food', part: 'supplies-m', on: 'brain', fill: 0.5 }], 'food')); p.ascend(90000); dockWith(p, 'station');
+    p.do('transfer_resource', { vessel: p.v, resource: 'supplies', from: 'food', to: p.has('station:store') ? 'station:store' : 'store' });
+    while (p.s.sim.u.ut < 10.1 * 21549) p.do('advance', { vessel: p.v, seconds: 50000 });
+  } },
+  depot: { assist: 'full', fly: (p) => {
+    for (let i = 0; i < 3; i++) {
+      p.launch(freighter(`Tanker-${i}`, [{ id: 'cargo', part: 'tank-m-2000', on: 'brain' }], 'cargo')); p.ascend(90000); dockWith(p, 'depot');
+      const bulk = p.has('depot:bulk') ? 'depot:bulk' : 'bulk', spare = p.fuel('tank2') - 150;
+      if (p.fuel('cargo') > 1) p.my('transfer_resource', { resource: 'methalox', from: 'cargo', to: bulk });
+      if (spare > 1) p.my('transfer_resource', { resource: 'methalox', from: 'tank2', to: bulk, amount: spare });
+      if (p.s.report().objectives.every((o) => o.done)) return;
+      p.do('part_action', { vessel: p.v, action: 'undock' }); p.v = p.s.sim.u.vessels.find((v) => v.parts.some((x) => x.id === 'brain'))!.id; p.my('advance', { seconds: 60 }); p.my('translate', { forward: -2 }); p.my('advance', { seconds: 200 });
+      p.my('set_controls', { attitude: 'retrograde' }); p.my('advance', { seconds: 120 }); p.my('set_controls', { attitude: 'retrograde', throttle: 1 }); p.my('advance', { seconds: 30, stop_on: 'none' });
+    }
+  } },
+  'dead-bird': { assist: 'full', fly: (p) => {
+    p.launch({ name: 'Wrench', parts: [
+      { id: 'pod', part: 'pod-1' }, { id: 'chute', part: 'chute-nose', on: 'pod', at: 'top' }, { id: 'shield', part: 'shield-m', on: 'pod' }, { id: 'sep2', part: 'dec-m', on: 'shield' }, { id: 'tank2', part: 'tank-m-4000', on: 'sep2' }, { id: 'eng2', part: 'eng-loft', on: 'tank2' }, { id: 'solar', part: 'solar-s', on: 'tank2', at: 'side', count: 4 }, ...BASE,
+    ], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2'], ['sep2'], ['chute']] }, ['Bex']);
+    p.ascend(90000); p.my('set_target', { target: 'argus' }); p.node('plan_maneuver', { kind: 'match_plane' }); p.my('autopilot', { mode: 'rendezvous' }); p.finish();
+    for (let i = 0; i < 8 && p.my('get_status').target.distance > 55; i++) { p.my('set_controls', { attitude: 'target', throttle: 0 }); p.until('pointing_error < 1', 300); p.my('set_controls', { attitude: 'target', throttle: 0.05 }); p.until('target_closing > 0.6', 60); p.my('set_controls', { attitude: 'target_retrograde', throttle: 0 }); p.my('advance', { seconds: 45 }); p.my('autopilot', { mode: 'match' }); p.finish(); }
+    for (const part of ['panel', 'dish', 'relay']) p.my('crew', { action: 'repair', to_vessel: 'argus', to_part: part });
+    p.my('advance', { seconds: 3000, stop_on: 'failures' }); p.node('plan_maneuver', { kind: 'set_periapsis', at: 'now', value: 28000 }); p.home();
+  } },
+  'storm-watch': { assist: 'full', fly: (p) => {
+    const d = structuredClone(p.do('list_designs', { name: 'Selene' }).design) as Design;
+    d.name = 'Umbra'; d.parts.splice(2, 1, { id: 'haven', part: 'shelter', on: 'pod' }, { id: 'shield', part: 'shield-l', on: 'haven' }); d.parts.find((x) => x.id === 'tankL')!.fill = 0.7;
+    d.parts = d.parts.filter((x) => x.id !== 'leg');
+    p.launch(d, 3); p.ascend(90000); p.node('plan_transfer', { target: 'luma', periapsis: 25000 }); p.trim('luma', 25000, 3600); p.arrive('luma');
+    p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.my('set_controls', { attitude: 'anti_sun' });
+    p.node('plan_transfer', { target: 'tellus', periapsis: 30000 }); p.my('set_controls', { attitude: 'anti_sun' }); p.arrive('tellus'); p.trim('tellus', 30000, 600); p.my('set_controls', { attitude: 'anti_sun' }); p.home();
+    while (p.s.sim.u.ut < 2.5 * 21549) p.do('advance', { seconds: 10000 });
+  } },
+  homestead: { assist: 'full', fly: (p) => {
+    p.launch({ name: 'Pioneer', parts: [
+      { id: 'core', part: 'probe-m' }, { id: 'cap', part: 'nose-m', on: 'core', at: 'top' }, { id: 'ant', part: 'ant-s', on: 'core', at: 'side' }, { id: 'scan', part: 'scanner', on: 'core', at: 'side', angle: 180 }, { id: 'bank', part: 'bat-m', on: 'core' }, { id: 'refine', part: 'refinery', on: 'bank' }, { id: 'ore', part: 'ore-tank', on: 'refine' },
+      { id: 'wide', part: 'adapter-ml', on: 'ore' }, { id: 'tankL', part: 'tank-l-8000', on: 'wide' }, { id: 'engL', part: 'eng-zephyr', on: 'tankL' }, { id: 'leg', part: 'leg-l', on: 'tankL', at: 'side', count: 4, offset: -0.6 }, { id: 'drill', part: 'drill', on: 'tankL', at: 'side', count: 2, angle: 45 }, { id: 'sun', part: 'solar-l', on: 'tankL', at: 'side', count: 2, angle: 0, offset: 0.6 },
+      { id: 'sep2', part: 'dec-l', on: 'engL' }, { id: 'tank2', part: 'tank-l-16000', on: 'sep2' }, { id: 'eng2', part: 'eng-skip', on: 'tank2' }, { id: 'sep1', part: 'dec-l', on: 'eng2' }, { id: 'tank1', part: 'tank-l-32000', on: 'sep1' }, { id: 'eng1', part: 'eng-main', on: 'tank1' }, { id: 'fin', part: 'fin-l', on: 'eng1', at: 'side', count: 6 },
+    ], stages: [['eng1'], ['sep1', 'eng2'], ['sep2', 'engL']] });
+    p.ascend(90000); p.my('part_action', { action: 'solar_open' }); p.node('plan_transfer', { target: 'luma', periapsis: 25000 }); p.trim('luma', 25000, 3600, { inclination: 90 }); p.arrive('luma'); p.trim('luma', 25000, 600, { inclination: 90 });
+    p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.report();
+    const face = p.do('get_body', { body: 'luma' }).longitude_facing_parent, site = p.do('get_body', { body: 'luma', latitude: 0, longitude: face, range: 30 }).terrain.richest_nearby[0];
+    p.my('autopilot', { mode: 'land', latitude: site.latitude, longitude: site.longitude }); p.finish(2e5); p.until('link == 1 && charge > 0.5', 1e6);
+    p.my('part_action', { action: 'activate', part: 'drill' }); p.my('part_action', { action: 'activate', part: 'refine' });
+    const at = p.s.sim.u.ut; while ((p.s.sim.u.flags.refined ?? 0) < 620 && p.s.sim.u.ut < at + 8e5) p.my('advance', { seconds: 5000, stop_on: 'none' });
+    p.until('link == 1 && charge > 0.5', 1e6); p.my('part_action', { action: 'shutdown', part: 'drill' }); p.my('part_action', { action: 'shutdown', part: 'refine' }); p.ascend(20000);
+  } },
+  deflection: { assist: 'full', fly: (p) => {
+    p.launch({ name: 'Shepherd', parts: [
+      { id: 'brain', part: 'probe-m' }, { id: 'claw', part: 'claw', on: 'brain', at: 'top' }, { id: 'wheel', part: 'wheel-m', on: 'brain' }, { id: 'mono', part: 'mono-m', on: 'wheel', fill: 0.6 }, { id: 'tank2', part: 'tank-m-4000', on: 'mono' }, { id: 'eng2', part: 'eng-loft', on: 'tank2' }, { id: 'rcs', part: 'rcs-quad', on: 'tank2', at: 'side', count: 4, angle: 45, offset: 1 }, { id: 'solar', part: 'solar-s', on: 'tank2', at: 'side', count: 6 }, { id: 'ant', part: 'ant-s', on: 'brain', at: 'side' }, ...BASE,
+    ], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2']] });
+    p.ascend(90000); p.my('set_target', { target: 'bolide', port: 'rock' }); p.my('autopilot', { mode: 'rendezvous' }); p.finish(); p.my('autopilot', { mode: 'dock' }); p.docked(6000);
+    p.my('set_controls', { attitude: 'prograde' }); p.node('plan_maneuver', { kind: 'set_periapsis', at: 'now', value: 160000 }); p.my('advance', { seconds: 11.2 * 21549 - p.s.sim.u.ut, stop_on: 'none' });
+  } },
+  campaign: { assist: 'full', fly: agency },
   'grand-tour': { assist: 'full', fly: (p) => {
     // Stock probe with larger tanks.
     const d = structuredClone(p.do('list_designs', { name: 'Voyager' }).design) as Design;
@@ -225,8 +345,8 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
   } },
 };
 
-export function runReference(id: string, seed = 1, logDir: string | null = null): Report & { toolCalls: number; toolErrors: number; error: string | null; log: string | null } {
-  const r = REFERENCE[id], s = new Session({ mission: id, assist: r.assist, seed, logDir });
+export function runReference(id: string, seed = 1, logDir: string | null = null, realism: RealismName = 'classic'): Report & { toolCalls: number; toolErrors: number; error: string | null; log: string | null } {
+  const r = REFERENCE[id], s = new Session({ mission: id, assist: r.assist, seed, realism, logDir });
   let error: string | null = null;
   try { r.fly(new Pilot(s)); } catch (e) { error = (e as Error).message; }
   if (error && process.env.FP_DEBUG) console.error(s.sim.u.events.slice(-15).map((e) => `${e.ut.toFixed(0)} ${e.vessel} ${e.type} ${e.msg}`).join('\n'));

@@ -1,5 +1,6 @@
 import { type V3, add, angleBetween, cross, DEG, dist, dot, len, norm, qconj, qrot, scale, sub, madd } from './vec.ts';
 import { air, bodyAbs, bodyState, latLon, spin, surfaceHeight, toFixed, type Body } from './bodies.ts';
+import { activeFlare, sunDir, windVector } from './environment.ts';
 import { orbitInfo, type OrbitInfo } from './orbit.ts';
 import { G0 } from './parts.ts';
 import type { Universe, Vessel } from './types.ts';
@@ -8,6 +9,8 @@ import { burns, capacity, def, massProps, netThrust, topo, total } from './vesse
 export const bodyOf = (u: Universe, v: Vessel): Body => u.sys.bodies[v.body];
 export const altitude = (u: Universe, v: Vessel): number => len(v.r) - bodyOf(u, v).radius;
 export const airspeed = (u: Universe, v: Vessel): V3 => sub(v.v, cross(spin(bodyOf(u, v)), v.r));
+/** Velocity relative to the moving air. */
+export const airflow = (u: Universe, v: Vessel): V3 => sub(airspeed(u, v), windVector(u, bodyOf(u, v), v.r, altitude(u, v)));
 export const orbitOf = (u: Universe, v: Vessel): OrbitInfo => orbitInfo(bodyOf(u, v).mu, v.r, v.v, u.ut);
 export const noseOf = (v: Vessel): V3 => qrot(v.q, [0, 0, 1]);
 
@@ -124,8 +127,13 @@ export const VARS: Record<string, Var> = {
   heading: ['nose compass heading, deg', (_, v) => pitchHeading(v.r, noseOf(v)).heading],
   latitude: ['deg', (u, v) => latLon(bodyOf(u, v), v.r, u.ut).lat],
   longitude: ['deg', (u, v) => latLon(bodyOf(u, v), v.r, u.ut).lon],
-  q: ['dynamic pressure, Pa', (u, v) => { const s = airspeed(u, v); return 0.5 * air(bodyOf(u, v), altitude(u, v)).rho * dot(s, s); }],
-  mach: ['Mach number (0 in vacuum)', (u, v) => { const a = air(bodyOf(u, v), altitude(u, v)); return a.rho > 0 ? len(airspeed(u, v)) / a.sound : 0; }],
+  q: ['dynamic pressure, Pa', (u, v) => { const s = airflow(u, v); return 0.5 * air(bodyOf(u, v), altitude(u, v)).rho * dot(s, s); }],
+  mach: ['Mach number (0 in vacuum)', (u, v) => { const a = air(bodyOf(u, v), altitude(u, v)); return a.rho > 0 ? len(airflow(u, v)) / a.sound : 0; }],
+  angle_of_attack: ['deg between the long axis and the airflow; 0 in vacuum', (u, v) => { const s = airflow(u, v), a = angleBetween(noseOf(v), s) / DEG; return air(bodyOf(u, v), altitude(u, v)).rho > 0 && len(s) > 5 ? Math.min(a, 180 - a) : 0; }],
+  supplies: ['kg aboard', (_, v) => total(v, 'supplies')],
+  faults: ['number of parts with a known fault', (_, v) => v.parts.filter((p) => p.fault && (p.fault !== 'leak' || p.told)).length],
+  crew_dose: ['highest radiation dose aboard; 4 ill, 8 fatal', (u, v) => Math.max(0, ...v.parts.flatMap((p) => p.crew.map((c) => u.crew[c]?.dose ?? 0)))],
+  flare: ['strength of the solar flare in progress, 0 to 4', (u) => activeFlare(u)?.level ?? 0],
   pressure: ['air pressure, Pa', (u, v) => air(bodyOf(u, v), altitude(u, v)).p],
   mass: ['kg', (_, v) => massProps(v).m],
   thrust: ['current thrust, N', (u, v) => thrustNow(u, v, v.throttle)],
@@ -158,7 +166,7 @@ export const VARS: Record<string, Var> = {
   pointing_error: ['deg between nose and commanded direction', (u, v) => { const d = targetDir(u, v); return d ? angleBetween(noseOf(v), d) / DEG : 0; }],
 };
 
-export const MODES = ['prograde', 'retrograde', 'normal', 'antinormal', 'radial_out', 'radial_in', 'surface_prograde', 'surface_retrograde', 'up', 'node', 'target', 'anti_target', 'target_prograde', 'target_retrograde', 'dock', 'pitch_heading', 'hold', 'free'] as const;
+export const MODES = ['sun', 'anti_sun', 'prograde', 'retrograde', 'normal', 'antinormal', 'radial_out', 'radial_in', 'surface_prograde', 'surface_retrograde', 'up', 'node', 'target', 'anti_target', 'target_prograde', 'target_retrograde', 'dock', 'pitch_heading', 'hold', 'free'] as const;
 
 /** Prograde, normal and radial-out unit vectors for a state. */
 export function orbitFrame(r: V3, v: V3): { P: V3; N: V3; R: V3 } {
@@ -180,6 +188,8 @@ export function targetDir(u: Universe, v: Vessel): V3 | null {
     case 'surface_prograde': { const s = airspeed(u, v); return len(s) < 1 ? norm(v.r) : norm(s); }
     case 'surface_retrograde': { const s = airspeed(u, v); return len(s) < 1 ? norm(v.r) : scale(norm(s), -1); }
     case 'up': return norm(v.r);
+    case 'sun': return sunDir(u, v);
+    case 'anti_sun': return scale(sunDir(u, v), -1);
     case 'pitch_heading': return fromPitchHeading(v.r, a.pitch ?? 90, a.heading ?? 90);
     case 'hold': case 'node': return a.vec ?? null;
     case 'dock': {

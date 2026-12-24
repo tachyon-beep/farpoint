@@ -22,7 +22,7 @@ export function mcpFor(session: Session, client: Client): Server {
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolList }));
   server.setRequestHandler(CallToolRequestSchema, (req) => {
     const r = session.call(req.params.name, req.params.arguments, client);
-    return { content: [{ type: 'text', text: r.text }], isError: !r.ok };
+    return { content: [{ type: 'text', text: r.text }, ...(r.image ? [{ type: 'image' as const, data: r.image.toString('base64'), mimeType: 'image/png' }] : [])], isError: !r.ok };
   });
   return server;
 }
