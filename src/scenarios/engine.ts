@@ -111,7 +111,7 @@ function prove(f: Family, id: Identity): { limits: Limits; witness: number; boun
     free = attempt(f, id, { budget: 1e7, deadline: 3e8, need: { funds: 0, time: 0 } });
   if (free.error || !(free.value > 0)) return refuse(`the reference solution fails (${(free.error ?? 'no result').slice(0, 160)})`);
   const slack = SLACK[id.level - 1],
-    cut = (k: 'funds' | 'time'): number => plan.directives.reduce((n, d) => n + (d[k] ?? 0), 0),
+    cut = (k: 'funds' | 'time'): number => plan.directives.reduce((n, d) => n + Math.max(0, d[k] ?? 0), 0),
     need = { funds: Math.ceil(free.peak / 100) * 100, time: Math.ceil(free.time / 60) * 60 },
     // What directives take away later is added at the start, so the stated slack remains after them.
     limits = { budget: Math.round(need.funds * (slack + cut('funds'))), deadline: Math.round(need.time * (slack + cut('time'))), need },

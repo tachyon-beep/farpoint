@@ -4,7 +4,7 @@ import { activeFlare, sunDir, windVector } from './environment.ts';
 import { orbitInfo, type OrbitInfo } from './orbit.ts';
 import { G0 } from './parts.ts';
 import type { Universe, Vessel } from './types.ts';
-import { burns, capacity, def, massProps, netThrust, topo, total } from './vessel.ts';
+import { burns, capacity, def, massProps, natural, netThrust, topo, total } from './vessel.ts';
 import { actual, shown, thrustRead } from './instruments.ts';
 
 export const bodyOf = (u: Universe, v: Vessel): Body => u.sys.bodies[v.body];
@@ -163,6 +163,7 @@ const READINGS: Record<string, Var> = {
   inclination: ['orbit inclination, deg', (u, v) => orbitOf(u, v).inc / DEG],
   orbital_speed: ['inertial speed, m/s', (_, v) => len(v.v)],
   surface_speed: ['speed relative to rotating surface, m/s', (u, v) => len(airspeed(u, v))],
+  course: ['compass direction of motion over the ground, degrees', (u, v) => pitchHeading(v.r, norm(airspeed(u, v))).heading],
   vertical_speed: ['climb rate, m/s', (_, v) => dot(v.v, norm(v.r))],
   horizontal_speed: [
     'surface-relative horizontal speed, m/s',
@@ -210,7 +211,7 @@ const READINGS: Record<string, Var> = {
   ],
   flare: ['strength of the solar flare in progress, 0 to 4', (u) => activeFlare(u)?.level ?? 0],
   pressure: ['air pressure, Pa', (u, v) => air(bodyOf(u, v), altitude(u, v)).p],
-  mass: ['kg', (_, v) => massProps(v).m],
+  mass: ['kg', (_, v) => (natural(v) ? NaN : massProps(v).m)],
   // Wrapped, because modules may load in either order.
   thrust: ['current thrust, N', (u, v) => thrustRead(u, v)],
   max_thrust: ['thrust at full throttle now, N', maxThrust],

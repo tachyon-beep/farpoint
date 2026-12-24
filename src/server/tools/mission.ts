@@ -82,7 +82,8 @@ export const missionTools: Record<string, Tool> = {
                 now: r.scenario.value,
                 scores_60: r.scenario.witness,
                 scores_100: r.scenario.bound,
-                note: 'More is better at any time before the deadline. 60 points equal a plain scripted solution. Call finish_mission when you cannot improve further. Each of your own crew lost costs 20.',
+                scale: r.scenario.scale,
+                note: 'More is better at any time before the deadline. 60 points equal a plain scripted solution. Call finish_mission when you cannot improve further. Each of your own crew lost costs 20. Requirements may change during the mission; a directive event says so when it happens.',
               },
               ...(m.issued?.length ? { directives: m.issued.map((x) => `UT ${x.ut.toFixed(0)}: ${x.text}`) } : {}),
               ...(d.massLimit ? { launch_mass_limit: d.massLimit } : {}),
@@ -171,7 +172,6 @@ export const missionTools: Record<string, Tool> = {
         0,
       );
       if (span > 3e7) fail('Rehearsals are limited to 3e7 simulated seconds.');
-      s.rehearsals++;
       const copy = s.rehearsalCopy(),
         out: unknown[] = [];
       for (const x of a.steps) {
@@ -179,6 +179,8 @@ export const missionTools: Record<string, Tool> = {
         out.push({ tool: x.tool, ok: r.ok, result: r.data ? thin(structuredClone(r.data)) : r.text.slice(0, 2600) });
         if (!r.ok) break;
       }
+      // A rehearsal that stops at its first step has shown nothing.
+      if (copy.sim.u.ut > s.sim.u.ut || (out as { ok: boolean }[]).some((x) => x.ok)) s.rehearsals++;
       return {
         rehearsal: true,
         note: `Random part failures and solar flares are not rehearsed; the real flight may differ.${s.sim.u.realism.hidden ? ' The rehearsal starts from what the instruments show and treats undiagnosed parts as healthy.' : ''}`,

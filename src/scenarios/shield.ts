@@ -55,16 +55,16 @@ export const shield: Family = {
         v.parts[0].res.ore = v.parts[0].cap.ore = extra;
         s.u.mission.vars.periapsis_ut = s.u.ut + orbitOf(s.u, v).tPe;
       },
-      measure: { label: "height of the asteroid's periapsis above the atmosphere", unit: 'km', value: clearance },
-      bound: (w) => 2.5 * w,
+      measure: { label: "height of the asteroid's periapsis above the atmosphere", unit: 'km', ratio: true, value: clearance },
+      bound: (w) => 150 * w,
       directives:
         c.level >= 3
           ? [
               {
-                id: 'budget-cut',
-                text: 'Part of the emergency fund goes to evacuation.',
-                when: (s) => s.u.launches >= 1,
-                funds: 0.15,
+                id: 'second-vehicle',
+                text: 'Contact has been made. Funds for a further vehicle are released.',
+                when: (s) => 'docked:bolide' in s.u.flags || s.u.events.some((e) => e.type === 'impact_delivered'),
+                funds: -0.8,
                 time: c.level >= 4 ? 0.1 : 0,
               },
             ]
@@ -100,18 +100,15 @@ export const shield: Family = {
     });
     p.ascend(90000);
     p.my('set_target', { target: 'bolide', port: 'rock' });
-    p.my('autopilot', { mode: 'rendezvous' });
+    // Early arrival, while the asteroid is still far out, makes the same push worth much more.
+    p.my('autopilot', { mode: 'rendezvous', within: Math.round(0.35 * p.do('get_briefing').data.periapsis_ut) });
     p.finish();
     p.my('autopilot', { mode: 'dock' });
     p.docked(6000);
     p.my('set_controls', { attitude: 'prograde' });
-    // As high as the propellant left allows, with a margin.
-    const have = p.my('get_status').propulsion.dv_total_vac * 0.75;
-    let goal = 100000;
-    for (let next = goal; next < 5e6; next *= 1.25) {
-      if (p.my('plan_maneuver', { kind: 'set_periapsis', at: 'now', value: next, add: false }).dv > have) break;
-      goal = next;
-    }
-    p.node('plan_maneuver', { kind: 'set_periapsis', at: 'now', value: Math.round(goal) });
+    p.until('pointing_error < 3', 20000);
+    p.my('set_controls', { throttle: 1 });
+    p.until('methalox < 5', 3000);
+    p.my('set_controls', { throttle: 0 });
   },
 };

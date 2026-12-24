@@ -11,7 +11,7 @@ import { appetite, doseRate, label, RATION, reliability, signalDelay, canObey } 
 import { causesFor, kits } from '../../core/faults.ts';
 import { actual, shown } from '../../core/instruments.ts';
 import { lockedParts } from '../../missions/campaign.ts';
-import { analyse, capacity, crewOf, def, massProps, total } from '../../core/vessel.ts';
+import { analyse, capacity, crewOf, def, massProps, natural, total } from '../../core/vessel.ts';
 import { altitude, bodyOf, airspeed, noseOf, orbitOf, pitchHeading, portPose, relTarget, targetDir, VARS } from '../../core/telemetry.ts';
 import { burnTime, impact } from '../../core/guidance.ts';
 import { impactPoint, predict, type Patch } from '../../core/predict.ts';
@@ -241,7 +241,8 @@ export function status(s: Session, real: Vessel): Record<string, unknown> {
     },
     propulsion: {
       throttle: v.throttle,
-      mass: mp.m,
+      // The mass of a natural body is found by pushing it, not by looking.
+      ...(natural(v) ? { mass_unknown: true } : { mass: mp.m }),
       thrust: get('thrust'),
       max_thrust: get('max_thrust'),
       twr_here: get('twr'),
@@ -252,7 +253,7 @@ export function status(s: Session, real: Vessel): Record<string, unknown> {
     next_stage: v.stages[0] ?? null,
     stages_left: v.stages.length,
     resources: Object.fromEntries(
-      RESOURCES.filter((r) => capacity(v, r) > 0).map((r) => [r, `${total(v, r).toFixed(1)}/${capacity(v, r).toFixed(0)}`]),
+      RESOURCES.filter((r) => capacity(v, r) > 0 && !natural(v)).map((r) => [r, `${total(v, r).toFixed(1)}/${capacity(v, r).toFixed(0)}`]),
     ),
     power: { generation: pr.gen, use: pr.use + work, sunlight: v.parts.some((p) => def(p).solar) ? pr.sun : undefined },
     link: v.link.ok ? v.link.via : 'NO SIGNAL',
@@ -277,7 +278,7 @@ export function status(s: Session, real: Vessel): Record<string, unknown> {
               ? { closest_approach: closestApproach(u, v, other, Math.min(2 * o.period, 1e6) || 1e4) }
               : {}),
             ...portInfo(v, other),
-            ...(v.ground && other ? launchPlane(s, v, other) : {}),
+            ...(v.ground && v.launched === null && other ? launchPlane(s, v, other) : {}),
           },
         }
       : {}),

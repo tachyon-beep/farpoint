@@ -40,9 +40,9 @@ export interface Objective {
 /** A requirement that changes during the mission. */
 export interface Directive {
   id: string;
-  text: string;
+  text: string | ((s: Sim) => string);
   when: (s: Sim) => boolean;
-  /** Funds or time withdrawn, as a fraction of what the reference solution needs. */ funds?: number;
+  /** Funds or time withdrawn (added when negative), as a fraction of what the reference solution needs. */ funds?: number;
   time?: number;
   apply?: (s: Sim) => void;
 }
@@ -51,6 +51,7 @@ export interface Measure {
   label: string;
   unit: string;
   value: (s: Sim) => number;
+  /** The bound is no natural maximum: score by ratio, not by difference. */ ratio?: boolean;
 }
 export interface Mission {
   measure?: Measure;

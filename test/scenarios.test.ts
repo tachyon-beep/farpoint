@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { placeInOrbit } from '../src/missions/setup.ts';
 import { FAMILIES, forget, prepare } from '../src/scenarios/engine.ts';
 import { SLACK } from '../src/scenarios/types.ts';
 import { normalised } from '../src/missions/score.ts';
@@ -62,7 +63,7 @@ test('a reference solution that fails is refused with a reason and another seed'
 });
 
 test('directives stay secret until they are issued, stop time once, and change the limits', () => {
-  const s = open('shield'),
+  const s = open('prospector'),
     before = s.sim.u.mission.budget,
     all = (): string =>
       [
@@ -73,27 +74,26 @@ test('directives stay secret until they are issued, stop time once, and change t
             ['get_events', {}],
             ['get_guide', { topic: 'scoring' }],
             ['list_missions', {}],
-            ['get_status', { vessel: 'bolide' }],
           ] as const
         ).map(([t, a]) => s.call(t, a).text),
         JSON.stringify(stateView(s)),
         JSON.stringify(s.report()),
         JSON.stringify(s.sim.u.mission),
       ].join('\n');
-  assert.doesNotMatch(all(), /budget-cut|evacuation/);
+  assert.doesNotMatch(all(), /budget-cut|withdrawn/);
   const steps = [
     { tool: 'launch', args: { design: 'Courier' } },
     { tool: 'stage', args: {} },
     { tool: 'advance', args: { seconds: 30 } },
   ];
-  assert.doesNotMatch(JSON.stringify(ok(s, 'simulate', { steps })), /directive|evacuation/i);
+  assert.doesNotMatch(JSON.stringify(ok(s, 'simulate', { steps })), /directive|withdrawn/i);
   ok(s, 'launch', { design: 'Courier' });
   ok(s, 'set_controls', { throttle: 1, attitude: 'pitch_heading', pitch: 90, heading: 90 });
   ok(s, 'stage');
   const r = ok(s, 'advance', { seconds: 30 });
-  assert.match(r.events.join('\n') + s.call('get_events', {}).text, /NEW DIRECTIVE: .*evacuation/);
+  assert.match(r.events.join('\n') + s.call('get_events', {}).text, /NEW DIRECTIVE: .*withdrawn/);
   assert.ok(s.sim.u.mission.budget < before);
-  assert.match(all(), /evacuation/);
+  assert.match(all(), /withdrawn/);
   ok(s, 'advance', { seconds: 30 });
   assert.equal(s.sim.u.events.filter((e) => e.type === 'directive').length, 1);
 });
@@ -125,4 +125,35 @@ test('shifted worlds keep home, move the rest, and the guide follows', () => {
       found = ok(b, 'plan_transfer', { target: 'luma', periapsis: 30000 }).dv;
     assert.ok(Math.abs(told / found - 1) < 0.05, `seed ${seed}: guide ${told}, planner ${found}`);
   }
+});
+
+test('scores without a natural maximum grow by ratio and still separate strong results', () => {
+  const at = (v: number): number => normalised(v, 100, 10000, true);
+  assert.deepEqual([at(0), at(50), at(100), at(10000), at(1e6)], [0, 30, 60, 100, 100]);
+  assert.ok(Math.abs(at(1000) - 80) < 1e-9);
+  assert.equal(normalised(3, 2, 4), 80);
+});
+
+test('the mass of the asteroid is found by pushing it, not by looking', () => {
+  const s = open('shield'),
+    ore = s.sim.u.vessels[0].parts[0].res.ore!;
+  for (const [t, a] of [
+    ['get_status', { vessel: 'bolide' }],
+    ['get_parts', { vessel: 'bolide' }],
+    ['get_briefing', {}],
+  ] as const)
+    assert.ok(!s.call(t, a).text.includes(String(Math.round(ore / 1000))), t);
+});
+
+test('a coasting vessel points at where its target is now', () => {
+  const s = open('tanker'),
+    d = s.sim.u.vessels[0],
+    b = placeInOrbit(s.sim, { name: 'B', parts: [{ id: 'c', part: 'probe-m' }] }, { id: 'b', body: 'tellus', pe: 1e5, ap: 1e5 });
+  b.r = [d.r[0] + 40, d.r[1] + 30, d.r[2] + 20];
+  b.v = [...d.v];
+  s.sim.touch(b);
+  ok(s, 'set_target', { vessel: 'depot', target: 'b' });
+  ok(s, 'set_controls', { vessel: 'depot', attitude: 'target' });
+  ok(s, 'advance', { seconds: 600 });
+  assert.ok(ok(s, 'get_status', { vessel: 'depot' }).attitude.error < 0.5);
 });

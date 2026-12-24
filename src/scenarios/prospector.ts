@@ -36,6 +36,7 @@ export const prospector: Family = {
       measure: {
         label: 'science weighted by body',
         unit: 'points',
+        ratio: true,
         value: (s) => {
           const u = s.u,
             change = u.mission.issued?.find((x) => x.id === 'new-interest')?.ut ?? Infinity,
@@ -46,7 +47,7 @@ export const prospector: Family = {
           }, 0);
         },
       },
-      bound: (x) => 2.5 * x,
+      bound: (x) => 25 * x,
       directives: [
         ...(c.level >= 2 && w.luma !== w.pip
           ? [

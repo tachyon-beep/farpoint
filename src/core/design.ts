@@ -289,11 +289,19 @@ export function check(d: Design, crew?: number): DesignReport & { craft?: Craft 
     else if (first.twrAsl < 1.2)
       warnings.push(`First stage thrust-to-weight at sea level is only ${first.twrAsl.toFixed(2)}; expect large gravity losses.`);
   }
+  const dry = (id: string): boolean => {
+    const e = def(t.byId.get(id)!).engine;
+    return !!e && !craft.parts.some((p) => t.region.get(p.id) === t.region.get(id) && (p.res[e.fuel] ?? 0) > 0);
+  };
+  if (first && !first.parts.some((id) => (def(t.byId.get(id)!).engine?.gimbal ?? 0) > 0))
+    warnings.push(
+      'No engine lit at lift-off can swivel, and fins do nothing at low speed: only reaction wheels hold it upright below about 60 m/s.',
+    );
   for (const s of stages) {
     for (const id of s.parts)
       if (!def(t.byId.get(id)!).engine && !def(t.byId.get(id)!).decouple && !def(t.byId.get(id)!).chute)
         warnings.push(`Stage ${s.stage}: '${id}' has no staging action.`);
-    if (s.thrustVac === 0 && s.parts.some((id) => def(t.byId.get(id)!).engine))
+    if (s.thrustVac === 0 && s.parts.some((id) => def(t.byId.get(id)!).engine) && s.parts.some((id) => dry(id)))
       warnings.push(`Stage ${s.stage}: engine has no propellant it can reach. Decouplers block flow.`);
   }
   for (const f of craft.fuelLines)

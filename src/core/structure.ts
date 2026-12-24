@@ -528,13 +528,13 @@ export function proximity(sim: Sim, a: Vessel, b: Vessel): void {
     if (!def(p).port || p.dock || a.parts.some((x) => x.dock?.other === p.id)) continue;
     for (const o of b.parts) {
       if (def(o).port !== def(p).port || o.dock || b.parts.some((x) => x.dock?.other === o.id)) continue;
-      if ((p.cool ?? 0) > u.ut || (o.cool ?? 0) > u.ut) {
-        near = true;
-        continue;
-      }
       const x = portPose(a, p.id)!,
         y = portPose(b, o.id)!,
         off = len(sub(y.r, x.r));
+      if ((p.cool ?? 0) > u.ut || (o.cool ?? 0) > u.ut) {
+        near ||= off < 2;
+        continue;
+      }
       if (off < (def(p).port === 99 ? 8 : 2)) near = true;
       if (off < DOCK.range && dot(x.axis, y.axis) < -DOCK.align && speed < DOCK.speed) {
         // An asteroid is always the passive side so the tug keeps its nose and identity.

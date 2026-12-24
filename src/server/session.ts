@@ -302,6 +302,7 @@ export class Session {
       ran = true;
       this.role = client.role;
       const acts = mutates && name !== 'advance' && !(tool.inert?.(parsed.data) ?? false);
+      const told = sim.u.mission.issued?.length ?? 0;
       if (acts) sim.commit();
       const late = BY_RADIO.has(name) ? this.sendLater(name, parsed.data) : null,
         raw = late ?? tool.run(this, parsed.data, client),
@@ -312,6 +313,10 @@ export class Session {
         const { png, ...rest } = out as { png: Buffer };
         res = { ok: true, text: JSON.stringify(rest, tidy), data: rest, image: png };
       } else res = typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: JSON.stringify(out, tidy), data: out };
+      // Advance reports directives among its events; other calls can trigger them too.
+      const news = (this.sim.u.mission.issued ?? []).slice(told);
+      if (acts && news.length && name !== 'start_mission')
+        res.text += `\nNEW DIRECTIVE: ${news.map((x) => x.text).join(' ')} See get_briefing.`;
     } catch (e) {
       // Undo partial changes so a failed call never alters the simulation.
       if (undo && ran) {

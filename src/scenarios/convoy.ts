@@ -9,8 +9,8 @@ import { placeInOrbit } from '../missions/setup.ts';
 import type { Context, Family } from './types.ts';
 
 const CARGO = 900,
-  /** Cargo farther than this from the landing area is worth nothing, m. */ REACH = 150e3;
-const ships = (c: Context): number => (c.level >= 3 ? 3 : 2);
+  /** Cargo farther than this from the landing area is worth nothing, by level, m. */ RANGE = [150e3, 100e3, 60e3, 40e3, 25e3];
+const ships = (c: Context): number => c.level + 1;
 /** Landing areas before and after the directive, near the side that faces Tellus. */
 function areas(u: Universe, c: Context): { lat: number; lon: number }[] {
   const b = u.sys.bodies.luma,
@@ -35,6 +35,7 @@ export const convoy: Family = {
   purpose: 'parallel work, prioritising and precise landings',
   make: (c) => {
     const n = ships(c),
+      REACH = RANGE[c.level - 1],
       ids = Array.from({ length: n }, (_, i) => `hauler-${i + 1}`),
       moved = c.level >= 2;
     let sites: { lat: number; lon: number }[] = [];
@@ -45,7 +46,7 @@ export const convoy: Family = {
       hints: [
         'All vessels move whenever time advances: prepare every ship before the first periapsis.',
         'Capture burns happen behind Luma without contact. Programs and armed node burns continue there.',
-        'Propellant is enough for a capture and one careful landing.',
+        'Propellant covers a capture, a landing and a modest change of plan. The earlier a correction is made, the less it costs.',
       ],
       setup: (s) => {
         const u = s.u;
@@ -59,7 +60,7 @@ export const convoy: Family = {
               parts: [
                 { id: 'core', part: 'probe-m' },
                 { id: 'store', part: 'supplies-m', on: 'core' },
-                { id: 'tank', part: 'tank-m-2000', on: 'store', fill: [0.8, 0.74, 0.7, 0.67, 0.64][c.level - 1] },
+                { id: 'tank', part: 'tank-m-2000', on: 'store', fill: [0.78, 0.68, 0.6, 0.56, 0.53][c.level - 1] },
                 { id: 'eng', part: 'eng-loft', on: 'tank' },
                 { id: 'leg', part: 'leg-m', on: 'tank', at: 'side', count: 4, offset: -0.5 },
                 { id: 'solar', part: 'solar-s', on: 'tank', at: 'side', count: 6, angle: 20, offset: 0.4 },
@@ -92,7 +93,7 @@ export const convoy: Family = {
           v.q = qbetween([0, 0, 1], norm(v.v));
           v.visited = ['luma', 'luma:space'];
           s.touch(v);
-          delay += 60 * c.pick('gap' + i, 4, c.level >= 4 ? 9 : 18);
+          delay += 60 * c.pick('gap' + i, [4, 4, 2, 1, 1][c.level - 1], [18, 14, 9, 6, 4][c.level - 1]);
         });
       },
       measure: {
@@ -115,7 +116,7 @@ export const convoy: Family = {
         ? [
             {
               id: 'base-moved',
-              text: 'The base has moved. The landing area is now at the coordinates shown in the briefing data.',
+              text: () => `The base has moved. The landing area is now at latitude ${sites[1].lat}, longitude ${sites[1].lon}.`,
               when: (s) => s.u.vessels.some((v) => ids.includes(v.id) && v.visited.includes('luma:orbit')),
               time: c.level >= 4 ? 0.15 : 0,
               apply: (s) => void Object.assign(s.u.mission.vars, { site_latitude: sites[1].lat, site_longitude: sites[1].lon }),

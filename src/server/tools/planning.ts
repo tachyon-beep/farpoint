@@ -176,7 +176,7 @@ export const planningTools: Record<string, Tool> = {
         arrival_ut: p.arrive,
         match_speed_dv: p.dv2,
         ...((e) =>
-          e.type === 'air' || e.type === 'impact'
+          (e.type === 'air' || e.type === 'impact') && e.t - p.arrive < 21549
             ? { warning: `The target meets ${o.body} at UT ${e.t.toFixed(0)}. Use within for an earlier arrival.` }
             : {})(nextEvent(u.sys, conicOf(u, o), true)),
         predicted_miss: pass.dist,

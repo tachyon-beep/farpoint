@@ -164,7 +164,7 @@ const defs: Record<string, P> = {
     crash: 8,
     maxTemp: 1200,
     res: { supplies: 30 },
-    desc: 'Two passenger seats, no controls',
+    desc: 'Two passenger seats, no controls; needs to stay well behind a wide heat shield during re-entry',
   },
   'probe-s': {
     name: 'Mite probe core',

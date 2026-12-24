@@ -7,7 +7,7 @@ import { label } from '../core/hazards.ts';
 import { shown } from '../core/instruments.ts';
 import { VARS } from '../core/telemetry.ts';
 import type { Vessel } from '../core/types.ts';
-import { analyse, capacity, crewOf, def, massProps, total } from '../core/vessel.ts';
+import { analyse, capacity, crewOf, def, massProps, natural, total } from '../core/vessel.ts';
 import { funds, progress } from '../missions/campaign.ts';
 import { missionOf } from '../missions/registry.ts';
 import { realismName, report } from '../missions/score.ts';
@@ -92,7 +92,7 @@ function vesselView(s: Session, real: Vessel): VesselView {
             v: p.conic.v,
           })),
     resources: Object.fromEntries(
-      RESOURCES.filter((r) => capacity(v, r) > 0).map((r) => [r, { amount: total(v, r), capacity: capacity(v, r) }]),
+      RESOURCES.filter((r) => capacity(v, r) > 0 && !natural(v)).map((r) => [r, { amount: total(v, r), capacity: capacity(v, r) }]),
     ),
     telemetry: craft
       ? {
@@ -163,7 +163,7 @@ export function stateView(s: Session, opts: { referee?: boolean } = {}): StateVi
           referee: u.vessels.map((v) => ({
             vessel: v.id,
             faults: v.parts.flatMap((p) => (p.ail ? [{ part: p.id, cause: p.ail.cause, since: p.ail.since, found: !!p.ail.found }] : [])),
-            resources: Object.fromEntries(RESOURCES.filter((r) => capacity(v, r) > 0).map((r) => [r, total(v, r)])),
+            resources: Object.fromEntries(RESOURCES.filter((r) => capacity(v, r) > 0 && !natural(v)).map((r) => [r, total(v, r)])),
             q: v.q,
           })),
         }

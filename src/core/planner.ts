@@ -368,7 +368,7 @@ export function planTransfer(
     );
     let best: { t: number; f: number; c: number; dv: V3; r: V3; v: V3; cap: number } | null = null;
     const test = (t: number, f: number): void => {
-      if (t < t0) return;
+      if (t < t0 || t + f > (opts.before ?? Infinity)) return;
       const a = kepler(mu, v.r, v.v, t - u.ut),
         m = elementsToState(mu, e, t + f),
         l = lambert(mu, a.r, m.r, f, o.h);
@@ -384,8 +384,12 @@ export function planTransfer(
       best = { t, f, c: k, dv, r: a.r, v: a.v, cap };
     };
     const step = Math.max(o.period / 60, span / 6000);
-    for (let t = t0; t < t0 + span; t += step) for (const k of [0.62, 0.72, 0.82, 0.9, 0.96, 1.0, 1.05, 1.15]) test(t, hoh * k);
-    if (!best) return 'No transfer found in the search window; try a later start (after).';
+    for (let t = t0; t < t0 + span; t += step)
+      for (const k of [...(opts.before ? [0.3, 0.38, 0.46, 0.54] : []), 0.62, 0.72, 0.82, 0.9, 0.96, 1.0, 1.05, 1.15]) test(t, hoh * k);
+    if (!best)
+      return opts.before
+        ? planTransfer(u, v, target, periapsis, { ...opts, before: undefined })
+        : 'No transfer found in the search window; try a later start (after).';
     for (let s = 1, i = 0; i < 7; i++, s *= 0.5) {
       const { t, f } = best as { t: number; f: number };
       for (const a of [-0.6, 0, 0.6]) for (const q of [-0.05, 0, 0.05]) test(t + a * s * step, f + q * s * hoh);

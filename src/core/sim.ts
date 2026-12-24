@@ -254,7 +254,8 @@ export class Sim {
       c = u.vessels[0],
       who = crewOf(c),
       top = bodyOf(u, c).atm?.height ?? 0;
-    c.nodes = [];
+    // Planned burns belong to the commands left out, unless a program is to carry them out.
+    if (!program || from !== this.u.ut) c.nodes = [];
     c.ap = null;
     c.stats.maxG = 0;
     c.stats.maxQ = 0;
@@ -289,7 +290,10 @@ export class Sim {
       if (r.events.some((e) => e.type === 'atmosphere')) passes++;
     }
     const w = c.ground ? s.where(c) : null,
-      last = [...u.events].reverse().find((e) => /landed|splashdown|vessel_lost|part_destroyed/.test(e.type));
+      // The first loss is the cause; what follows are collisions with debris.
+      last = live()
+        ? [...u.events].reverse().find((e) => /landed|splashdown/.test(e.type))
+        : u.events.find((e) => /vessel_lost|part_destroyed|structural_failure/.test(e.type));
     return {
       ended: c.ground
         ? c.ground.splash
@@ -745,6 +749,7 @@ export class Sim {
         }
         u.ut = full;
         for (const v of [...u.vessels]) this.settleRail(v);
+        this.aim();
         this.pairs();
         this.slow();
       }
@@ -797,6 +802,7 @@ export class Sim {
         }
       } else this.settleRail(v);
     }
+    this.aim(busy);
     this.pairs();
     if (u.clock.since >= 1) {
       for (const v of busy) if (u.vessels.includes(v) && !v.ground) this.boundary(v);
@@ -897,13 +903,16 @@ export class Sim {
   private look(t: number, back: ReturnType<Sim['pose']>): void {
     const u = this.u;
     this.unlook(t, back);
-    for (const v of u.vessels) {
-      this.place(v, t);
-      if (!v.ground && v.att && v.settled && !v.dead) {
-        const d = targetDir(u, v);
+    for (const v of u.vessels) this.place(v, t);
+    this.aim();
+  }
+  /** Turns coasting vessels that hold an attitude. Runs once all are in place, since a target moves as well. */
+  private aim(busy: Vessel[] = []): void {
+    for (const v of this.u.vessels)
+      if (!v.ground && v.att && v.settled && !v.dead && !busy.includes(v)) {
+        const d = targetDir(this.u, v);
         if (d) v.q = qnorm(qmul(qbetween(sight(v), d), v.q));
       }
-    }
   }
   /** Shows the state at time t inside an unfinished step. Nothing it raises is reported unless a command makes it real. */
   private observe(t: number): void {
@@ -912,6 +921,7 @@ export class Sim {
     this.anchor = { u: this.copy(), rails: new Map(this.rails), pending: [] };
     u.ut = t;
     for (const v of [...u.vessels]) this.settleRail(v);
+    this.aim();
     this.slow();
     this.anchor.pending = u.events.splice(n);
     this.halt = false;
@@ -940,10 +950,6 @@ export class Sim {
     }
     this.place(v, u.ut);
     const { ev } = this.rail(v);
-    if (v.att && v.settled && !v.dead) {
-      const d = targetDir(u, v);
-      if (d) v.q = qnorm(qmul(qbetween(sight(v), d), v.q));
-    }
     v.g = 0;
     if (!v.dead) v.w = [0, 0, 0];
     if (ev.t > u.ut + 1e-6) return;

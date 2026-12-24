@@ -54,21 +54,33 @@ function issue(s: Sim, def: Mission): void {
   const m = s.u.mission;
   for (const d of def.directives!) {
     if (m.issued?.some((x) => x.id === d.id) || !d.when(s)) continue;
-    (m.issued ??= []).push({ id: d.id, ut: s.u.ut, text: d.text });
+    const text = typeof d.text === 'string' ? d.text : d.text(s);
+    (m.issued ??= []).push({ id: d.id, ut: s.u.ut, text });
     m.budget -= (d.funds ?? 0) * def.need!.funds;
     m.deadline -= (d.time ?? 0) * def.need!.time;
     d.apply?.(s);
     s.event(
       null,
       'directive',
-      `NEW DIRECTIVE: ${d.text}${d.funds ? ` Budget now ${m.budget.toFixed(0)}.` : ''}${d.time ? ` Deadline now UT ${m.deadline.toFixed(0)}.` : ''}`,
+      `NEW DIRECTIVE: ${text}${d.funds ? ` Budget now ${m.budget.toFixed(0)}.` : ''}${d.time ? ` Deadline now UT ${m.deadline.toFixed(0)}.` : ''}`,
       true,
     );
   }
 }
-/** 0 for nothing, 60 for the reference result, 100 at the bound, linear between. */
-export const normalised = (value: number, witness: number, bound: number): number =>
-  Math.min(100, Math.max(0, value <= witness ? (60 * value) / witness : 60 + (40 * (value - witness)) / (bound - witness)));
+/**
+ * 0 for nothing, 60 for the reference result, 100 at the bound. Above the reference the scale is linear when the bound is a
+ * natural maximum, and by ratio when there is none, so that every further doubling earns the same.
+ */
+export const normalised = (value: number, witness: number, bound: number, ratio = false): number =>
+  Math.min(
+    100,
+    Math.max(
+      0,
+      value <= witness
+        ? (60 * value) / witness
+        : 60 + 40 * (ratio ? Math.log(value / witness) / Math.log(bound / witness) : (value - witness) / (bound - witness)),
+    ),
+  );
 
 /** Declared conditions only; an objective that is merely unlikely is not reported. */
 function outOfReach(s: Sim, o: Objective): string | null {
@@ -86,6 +98,7 @@ export interface Report {
     world: string;
     directives: string[];
     label: string;
+    /** Between the reference result and the bound. */ scale: string;
     unit: string;
     value: number;
     witness: number;
@@ -146,7 +159,7 @@ export function report(s: Sim): Report {
   const value = def.measure ? (m.result ?? def.measure.value(s)) : 0,
     own = crewLost.filter((n) => !u.crew[n].guest).length,
     base = def.measure
-      ? normalised(value, m.scenario!.witness, m.scenario!.bound) - 20 * own
+      ? normalised(value, m.scenario!.witness, m.scenario!.bound, def.measure.ratio) - 20 * own
       : (85 * pts) / max + 10 * cost + 5 * time - 20 * crewLost.length,
     score = Math.max(0, Math.round(base * 10) / 10);
   return {
@@ -158,6 +171,7 @@ export function report(s: Sim): Report {
             world: m.scenario!.world,
             directives: (m.issued ?? []).map((x) => x.id),
             label: def.measure.label,
+            scale: def.measure.ratio ? 'by ratio' : 'linear',
             unit: def.measure.unit,
             value: +value.toFixed(3),
             witness: +m.scenario!.witness.toFixed(3),
@@ -171,7 +185,9 @@ export function report(s: Sim): Report {
     seed: m.seed,
     finished: m.finished,
     score,
-    adjustedScore: Math.round(score * TRUST[m.assist] * (['realistic', 'expert'].includes(realismName(s.u.realism)) ? 1.15 : 1) * 10) / 10,
+    adjustedScore: def.measure
+      ? score
+      : Math.round(score * TRUST[m.assist] * (['realistic', 'expert'].includes(realismName(s.u.realism)) ? 1.15 : 1) * 10) / 10,
     objectives,
     objectivePoints: pts,
     efficiency: { cost: +cost.toFixed(3), time: +time.toFixed(3) },

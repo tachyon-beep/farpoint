@@ -45,14 +45,15 @@ export const tanker: Family = {
       measure: {
         label: "methalox in the depot's own tanks",
         unit: 'kg',
+        ratio: true,
         value: (s) =>
           s.u.vessels.reduce(
             (n, v) => n + v.parts.reduce((k, p) => k + (p.tag === 'depot' && p.def === 'tank-l-8000' ? (p.res.methalox ?? 0) : 0), 0),
             0,
           ),
       },
-      // Twice the reference's economy, applied to all the funds allowed.
-      bound: (w) => Math.min(CAPACITY, w * 2 * SLACK[c.level - 1]),
+      // Ten times the reference's economy, applied to all the funds allowed.
+      bound: (w) => Math.min(CAPACITY, w * 10 * SLACK[c.level - 1]),
       directives:
         c.level >= 2
           ? [

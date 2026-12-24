@@ -3,6 +3,8 @@ import { PARTS, G0, type PartDef, type Resource } from './parts.ts';
 import type { Universe, Craft, VPart, Vessel } from './types.ts';
 import { engineEffect, grip } from './faults.ts';
 
+/** An asteroid on its own: what it weighs shows only once something pushes it. */
+export const natural = (v: Craft): boolean => v.parts.every((p) => p.def === 'rock');
 export const def = (p: VPart): PartDef => PARTS[p.def];
 
 /** Structure derived from the part list; rebuilt whenever `rev` changes. */

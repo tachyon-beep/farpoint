@@ -70,7 +70,12 @@ export function power(sim: Sim, v: Vessel, dt: number): void {
       v.throttle = 0;
       v.ap = null;
       v.push = null;
-      sim.event(v, 'power_out', `${v.name} ran out of electric charge and is uncontrollable until it recharges.`, true);
+      sim.event(
+        v,
+        'power_out',
+        `${v.name} ran out of electric charge and is uncontrollable until it recharges.`,
+        v.parts.some((p) => def(p).probe),
+      );
     } else sim.event(v, 'power_restored', `${v.name} has power again.`);
   }
 }

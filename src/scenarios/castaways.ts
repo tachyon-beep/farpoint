@@ -4,7 +4,7 @@ import { BASE } from '../eval/pilot.ts';
 import { placeInOrbit } from '../missions/setup.ts';
 import type { Context, Family } from './types.ts';
 
-const NAMES = ['Nova', 'Oslo', 'Pia', 'Quin', 'Rafi', 'Suri'];
+const NAMES = ['Nova', 'Oslo', 'Pia', 'Quin', 'Rafi', 'Suri', 'Tove', 'Udo', 'Vera', 'Wim', 'Xenia'];
 interface Capsule {
   id: string;
   name: string;
@@ -15,16 +15,16 @@ interface Capsule {
 }
 /** Supplies differ so that the nearest is not always the most urgent. */
 const capsules = (c: Context): Capsule[] =>
-  Array.from({ length: c.level >= 3 ? 5 : 4 }, (_, i) => {
+  Array.from({ length: [4, 5, 7, 8, 10][c.level - 1] }, (_, i) => {
     const k = `p${i}/`,
       pe = c.pick(k + 'pe', 11, 22) * 10e3;
     return {
       id: `pod-${i + 1}`,
       name: NAMES[i],
-      days: 1.2 + 4.5 * c.rnd(k + 'days'),
+      days: [1.5, 1, 0.6, 0.4, 0.2][c.level - 1] + [4, 3, 2, 1.5, 1.2][c.level - 1] * c.rnd(k + 'days'),
       pe,
       ap: pe + c.pick(k + 'ap', 0, 15) * 10e3,
-      inc: c.pick(k + 'inc', 0, c.level >= 2 ? 6 : 2),
+      inc: c.pick(k + 'inc', 0, [2, 6, 10, 15, 22][c.level - 1]),
     };
   });
 const place = (s: Sim, c: Context, x: Capsule): void => {
@@ -68,7 +68,7 @@ export const castaways: Family = {
   purpose: 'triage, scheduling and multi-stop flights',
   make: (c) => {
     const list = capsules(c),
-      last: Capsule = { id: 'pod-late', name: NAMES[5], days: 2.5, pe: 150e3, ap: 170e3, inc: 1 },
+      last: Capsule = { id: 'pod-late', name: NAMES[list.length], days: 2.5, pe: 150e3, ap: 170e3, inc: 1 },
       late = c.level >= 2,
       total = list.length + (late ? 1 : 0);
     return {

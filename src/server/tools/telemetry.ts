@@ -52,7 +52,7 @@ export const telemetryTools: Record<string, Tool> = {
         parts: v.parts.map((p) => {
           const d = def(p),
             r = Object.entries(p.res)
-              .filter(([, x]) => x! > 0)
+              .filter(([, x]) => x! > 0 && p.def !== 'rock')
               .map(([k, x]) => `${k} ${x!.toFixed(1)}`)
               .join(', ');
           return `${p.id}: ${p.def}${r ? ' [' + r + ']' : ''}${d.engine || d.gen?.fuel || d.drill || d.refine ? (p.on ? ' ON' : ' off') : ''}${d.chute ? ' ' + (p.dep ? ['', 'semi-open', 'open', 'cut'][p.dep] : p.used ? 'armed' : 'packed') : d.deploys ? (p.dep ? ' deployed' : ' stowed') : ''}${p.crew.length ? ' crew: ' + p.crew.join(', ') : ''}${known(p) && seen(s, real) ? ` FAULT: ${label(p)}` : ''}${v.strict && d.engine?.ignitions && d.engine.ignitions < 99 ? ` ignitions ${p.starts ?? 0}/${d.engine.ignitions}` : ''}${p.data.length ? ` data: ${p.data.length}` : ''}${p.temp > 500 ? ` ${p.temp.toFixed(0)} K` : ''}${d.port ? (p.dock ? ` docked to ${v.members?.[v.parts.find((q) => q.id === p.dock!.other)?.own ?? '']?.name ?? 'another vessel'}` : t.kids.get(p.id)!.length && p.at !== 'root' ? '' : ' free port') : ''}`;

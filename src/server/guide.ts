@@ -64,6 +64,7 @@ Topics: hazards, diagnosis, crew, campaign, overview, design, flight, programs, 
 - A decoupler leaves with everything attached beneath it. Decouplers block propellant flow.
 - fuelLines: [["boosterTank","coreTank"]] feeds the core from the booster (asparagus staging).
 - The half with crew aboard, else the half with a probe core (the root's half if both have one), keeps the vessel id; the other half gets a new id reported in the 'separated' event. check_design lists such payloads with their own delta-v.
+- A dropped booster can be steered and recovered only if it carries a probe core and parachutes; otherwise it is gone.
 - Omit stages for automatic staging.
 RULES OF THUMB: lift-off TWR 1.3-2.0; about 3400 m/s of delta-v (count sea-level isp for the first stage) to reach an 80-100 km orbit of Tellus; fins low, mass high; check_design reports static margin (positive is stable).
 Copy a stock design with list_designs {"name": "..."} and edit it.`,
@@ -120,7 +121,7 @@ DOCKING: rcs on, attitude 'dock' (turns your free port to face the target port).
 translate {forward, right, up} changes velocity by that many m/s; it is queued, takes (dv x mass / RCS thrust) seconds of advance, and a new call replaces the old one. Line up at 20-30 m (offset right and up near 0), then close at 0.2-0.5 m/s.
 A program can do the final approach: {"phases":[{"name":"turn","throttle":0,"attitude":"dock","until":"pointing_error < 2"},{"name":"close","attitude":"dock","until":"port_forward < 0.1"}],"triggers":[{"when":"pointing_error < 3","repeat":true,"do":["translate:clamp(0.05*port_forward,0.2,1)*(abs(port_right)+abs(port_up)<1?1:0)-rel_forward;clamp(0.08*port_right,-1,1)-rel_right;clamp(0.08*port_up,-1,1)-rel_up"]}]}
 Capture is automatic within 0.7 m, 18 deg and 0.8 m/s. Hull contact above 4 m/s destroys both vessels.
-AFTER DOCKING both are one vessel: the heavier one keeps its id (never an asteroid) and the visitor's part ids gain the prefix "<its id>:" if they would clash. Targets are cleared.
+AFTER DOCKING engines are off and both are one vessel: the heavier one keeps its id (never an asteroid) and the visitor's part ids gain the prefix "<its id>:" if they would clash. Targets are cleared.
 CREW: crew {action:"transfer", name, to_part:"<part id>"} within one vessel, or to_vessel for EVA between vessels within 200 m and 2 m/s. crew {action:"roster"} lists everyone; get_parts shows seats.
 UNDOCK: part_action {action:"undock", part:"<port>"}. Ids and names from before docking return.`,
   comms_power:
@@ -139,7 +140,8 @@ Experiments (carried by): ${Object.entries(EXPERIMENTS)
           }) base ${e.base}, transmit ${e.tx * 100}%${e.single ? ', single use' : ''}, works ${e.where.join('/')}${e.air ? ' with atmosphere' : ''}`,
       )
       .join('; ')}.
-Instruments run with science {action:'run'}. crew_report, eva_report and sample are made by crew with the crew tool. Transmit with science {action:'transmit'}; full value needs recovery on Tellus.`,
+Instruments run with science {action:'run'}. crew_report, eva_report and sample are made by crew with the crew tool. Transmit with science {action:'transmit'}; full value needs recovery on Tellus. Sending uses battery charge.
+REPEATS: each experiment counts once per body and situation (landed, low space, high space). Landed results, and gravity maps and EVA reports from low space, count again over every terrain type (biome in the reply), so a polar orbit or a second landing elsewhere pays. Repeating the same one earns a shrinking share.`,
   hazards: () => `HAZARDS apply when realism is 'realistic' or 'expert', or when a mission forces some of them (get_briefing shows which).
 FAILURES: engines may shut down or drop to 60% thrust during a burn; antennas, panels, wheels, instruments and parachutes may fail with time; tanks may leak (watch the propellant figures). An 'anomaly' event stops advance. check_design estimates reliability. Rehearsals and predict_landing leave failures out. Mitigate with redundancy, launch {quality:'high'} (+40% cost, about a third of the risk), part_action reset (one try, about 1 in 3, for electrical parts) or EVA repair.
 WEATHER: winds change over hours, with a jet near 11 km that can exceed 60 m/s. get_environment forecasts 8 hours; waiting on the pad is free. Wind adds angle of attack and pushes parachutes sideways.
@@ -174,6 +176,8 @@ SITE: get_body with latitude and longitude gives richness; a scanner in low orbi
 PLAN: 1000 kg of propellant needs about 1110 kg of ore, 53 minutes of drilling per unit of richness of time. Compare power.use with power.generation in get_status while running. Wait with advance {until:"methalox > 1500"}.`,
   campaign: () =>
     `CAMPAIGN: funds = budget - spent + recovered + rewards - penalties - 100 per day. contracts list/accept/abandon; at most 6 active; most count only flights launched after acceptance. New offers every 4 days; reputation moves you to larger contracts. research unlocks parts with science (each point is spent once). One vessel may satisfy several contracts. Recovering capsules and stages near the pad returns most of their price. The game ends at the deadline; finish_mission reports funds, reputation and technologies as well as objectives.`,
-  scoring: () =>
-    `score = 85 x (objective points earned / 100) + efficiency - penalties. Up to 85 points come from objectives, 10 from cost against par and 5 from time against par (par values are in get_briefing; both only when all objectives are done). Each crew member lost costs 20. adjustedScore multiplies by 1.0 manual, 0.9 standard, 0.75 full assist, and by 1.15 when fully realistic. Tool calls and errors are reported but not scored. Recovered hardware (not propellant) refunds up to 98% near the launch site.`,
+  scoring: (u) =>
+    u.mission.scenario
+      ? `This is a generated scenario, scored on the single quantity named under scored_on in get_briefing: 0 for nothing, 60 for the result of a plain scripted solution (scores_60), 100 at scores_100. Between those two the scale is linear, or by ratio where scale says so: then every doubling earns the same. Each of your own crew lost costs 20; other people do not. Cost, time, calls and errors are not scored, but the budget and the deadline are hard limits. Recovered hardware (not propellant) refunds up to 98% near the launch site, and refunds can be spent again. The state at finish_mission or at the deadline counts. Directives may change the requirements during the mission.`
+      : `score = 85 x (objective points earned / 100) + efficiency - penalties. Up to 85 points come from objectives, 10 from cost against par and 5 from time against par (par values are in get_briefing; both only when all objectives are done). Each crew member lost costs 20. adjustedScore multiplies by 1.0 manual, 0.9 standard, 0.75 full assist, and by 1.15 when fully realistic. Tool calls and errors are reported but not scored. Recovered hardware (not propellant) refunds up to 98% near the launch site.`,
 };
