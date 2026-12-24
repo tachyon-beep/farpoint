@@ -41,12 +41,26 @@ Each member connects to `http://localhost:8420/mcp?name=<name>&role=<role>`. All
 
 | Role | May do |
 |---|---|
-| director | everything |
+| director | everything (in a divided team: contracts, override, end of mission) |
 | pilot | fly, advance time, plan, science |
 | navigator | plan burns, set targets |
 | engineer | design, launch, operate parts, recover |
 | scientist | experiments and crew |
 | observer | read only |
+
+### Divide the information
+
+In an ordinary team everyone sees everything. In a divided team each member sees only its own instruments and must ask the others for the rest.
+
+```sh
+node src/cli.ts serve --mission convoy --level 3 --divided pilot,navigator,engineer --lock
+```
+
+- The server prints one address with a secret token for each member, and one for the viewer. Requests without a token are refused.
+- Areas nobody was named for go to a stand-in: without a scientist, for example, the engineer looks after crew and science.
+- Time moves only after every active member has called `ready`. Whoever holds command can override, which all can see. A member who stays silent for 40 calls no longer blocks.
+- Programs may watch any quantity, since the vessel's computer reads it and nobody is told.
+- `--switching` lets a single agent take the roles in turn with `act_as`. Comparing it with a divided team separates the effect of divided information from that of several heads.
 
 ### Let the runner drive a model
 
@@ -57,23 +71,51 @@ OPENAI_API_KEY=...    node src/cli.ts play --mission farside --provider openai -
 
 `--base-url` points at any compatible endpoint. `--repeat 5` runs seeds 1 to 5. Results and full transcripts go to `runs/`.
 
-## Missions
+## Generated scenarios
 
-| Id | Tier | Goal |
+For testing, use these rather than the fixed missions: they cannot be memorised, limits are tight, and better results always score higher.
+
+```sh
+node src/cli.ts serve --mission tanker --level 4 --seed 7 --realism realistic --lock
+```
+
+| Family | Scored on | What it tests |
 |---|---|---|
-| hop, space | 1 | Suborbital crewed flights |
-| orbit, crew-orbit | 2 | Satellite to 100 km; crew to orbit and back |
-| sync, constellation | 3 | Stationary relay; three relays 120 degrees apart |
-| docking, luma-flyby | 3 | Visit a station; pass close to the near moon |
-| rescue, luma-lander, lifeboat | 4 | Stranded crew; soft landing; crippled ship mid-flight |
-| farside, luma-crew, pip-sample, rusk-orbit | 5 | Relay plus far-side landing; crewed landing; sample return; another planet |
-| rusk-lander, grand-tour | 6 | Landing in thin air; gas giant and its moons |
-| resupply | 3 | Feed a stranded station crew before they starve |
-| depot, dead-bird | 4 | Fill an orbital propellant depot; find and repair a silent observatory |
-| storm-watch, homestead | 5 | Keep a crew alive through a solar flare at Luma; mine ore and refuel off-world |
-| deflection | 6 | Move or strike an asteroid of uncertain mass before it hits |
-| campaign | 6 | Run an agency for 240 days: contracts, funds, reputation, research |
-| sandbox | - | No goals, checkpoints allowed |
+| tanker | propellant delivered to a depot for a fixed sum | vehicle optimisation, reuse |
+| castaways | people brought home, weighted by health | triage, scheduling |
+| prospector | science weighted by destination, under a mass limit | choosing where to go |
+| shield | how far an asteroid of unknown mass is moved aside | acting under uncertainty |
+| stricken | crew, ship and margin saved after a failure in mid-flight | diagnosis, improvisation |
+| convoy | cargo landed by ships that arrive minutes apart | parallel work, precise landings |
+
+- **Levels 1 to 5** set funds and time to 2, 1.6, 1.35, 1.2 and 1.1 times what a plain scripted solution needs on that very instance. Every instance is proven by flying that solution first, so starting one takes a few seconds. Instances that cannot be proven are refused, with another seed suggested.
+- **Score:** 0 for nothing, 60 for the scripted result, 100 at a stated bound, linear between. Losing a crew member you launched costs 20.
+- **Directives:** from level 2 on, requirements may change in flight: less money, less time, new targets, another distress call.
+- **`--world shifted`** changes the mass and orbit of every body except the home planet, so figures must be worked out, not recalled.
+
+The proof leaves out random failures and flares. In realistic mode an instance can therefore turn out harder than its level suggests; compare models on the same instances and average over seeds.
+
+## Fixed missions
+
+A training ladder. "Slack" is the budget divided by the cost of the scripted solution: these missions are generous, and strong models score close to 100.
+
+| Id | Tier | Goal | Slack |
+|---|---|---|---|
+| hop, space | 1 | Suborbital crewed flights | 5.2, 2.0 |
+| orbit | 2 | Satellite to 100 km | 2.4 |
+| crew-orbit | 3 | Crew to orbit and back | 3.4 |
+| sync, constellation | 3 | Stationary relay; three relays 120 degrees apart | 3.9, 2.9 |
+| docking, luma-flyby | 3 | Visit a station; pass close to the near moon | 4.0, 2.0 |
+| luma-lander | 3 | Soft landing on the near moon | 2.7 |
+| resupply | 3 | Feed a stranded station crew before they starve | 4.1 |
+| rescue, lifeboat | 4 | Stranded crew; crippled ship mid-flight | 4.7, - |
+| depot, dead-bird | 4 | Fill an orbital propellant depot; find and repair a silent observatory | 4.2, 4.9 |
+| farside, luma-crew, pip-sample, rusk-orbit | 5 | Relay plus far-side landing; crewed landing; sample return; another planet | 3.4, 2.4, 6.4, 2.5 |
+| storm-watch, homestead | 5 | Keep a crew alive through a solar flare at Luma; mine ore and refuel off-world | 2.6, 2.5 |
+| rusk-lander, grand-tour | 6 | Landing in thin air; gas giant and its moons | 3.2, 4.7 |
+| deflection | 6 | Move or strike an asteroid of uncertain mass before it hits | 7.5 |
+| campaign | 6 | Run an agency for 240 days: contracts, funds, reputation, research | - |
+| sandbox | - | No goals, checkpoints allowed | - |
 
 ## Difficulty
 

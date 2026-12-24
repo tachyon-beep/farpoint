@@ -17,9 +17,9 @@
 
 ## 3. Teams
 
-- [ ] 3.1 Add tokens for divided sessions and a referee token for the viewer; verify requests without a token are refused on every address
-- [ ] 3.2 Add ownership at the point of reading and for programs; verify every role against every tool with the scan
-- [ ] 3.3 Add role briefings and the ready protocol; verify refusal, override, reset after advancing, and a silent member
-- [ ] 3.4 Add the role-switching soloist; verify equal starting hashes in the three arrangements
-- [ ] 3.5 Build `convoy` and its witness; verify gate B on 10 seeds at each level
+- [x] 3.1 Add tokens for divided sessions and a referee token for the viewer; verify requests without a token are refused on every address
+- [x] 3.2 Add ownership at the point of reading and for programs; verify every role against every tool with the scan
+- [x] 3.3 Add role briefings and the ready protocol; verify refusal, override, reset after advancing, and a silent member
+- [x] 3.4 Add the role-switching soloist; verify equal starting hashes in the three arrangements
+- [x] 3.5 Build `convoy` and its witness; verify gate B on 10 seeds at each level
 - [ ] 3.6 Fly one blind three-member team; verify members had to exchange readings to succeed, and document team play in the README

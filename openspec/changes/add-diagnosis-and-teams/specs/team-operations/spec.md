@@ -14,7 +14,7 @@ In a divided team session each role SHALL receive only the readings, briefing an
 - **THEN** attitude, speed and altitude are returned, and system readings are listed as held by the engineer
 
 #### Scenario: No side doors
-- **WHEN** a role uses expressions, programs, rehearsals, samples, events, errors or images
+- **WHEN** a role uses expressions, stored program variables, rehearsals, samples, events or images
 - **THEN** quantities belonging to another role are withheld there as well
 
 ### Requirement: Member access

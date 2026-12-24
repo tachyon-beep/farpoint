@@ -12,13 +12,16 @@ const HELP = `farpoint <command>
   mcp                 MCP server on stdio. Add --view <port> to watch it in a browser.
   serve               HTTP server: MCP at /mcp, viewer at / (default port 8420)
                       Team members connect to /mcp?name=<name>&role=<${ROLES.join('|')}>
-  call <tool> [json]  Call one tool on a running HTTP server (--port, --name, --role)
+  call <tool> [json]  Call one tool on a running HTTP server (--port, --name, --role, --token)
   missions            List missions
   reference [ids...]  Fly the scripted reference solutions and print scores
   replay <log.jsonl>  Re-run a session log and verify every state hash
   play                Let a model fly: --model <id> --provider anthropic|openai [--base-url <url>]
                       [--team director,navigator,...] [--turns 200] [--repeat 1] [--context-chars 600000]
                       Key: ANTHROPIC_API_KEY or OPENAI_API_KEY
+
+Divided team: serve --divided pilot,navigator,engineer gives each member its own token and view.
+              --switching lets one agent take the roles in turn (act_as).
 
 Common options: --mission <id> --assist manual|standard|full --seed <n> --realism classic|realistic --level 1-5 --world standard|shifted --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
 
@@ -34,6 +37,8 @@ const {
     realism: { type: 'string' },
     level: { type: 'string' },
     world: { type: 'string' },
+    divided: { type: 'string' },
+    switching: { type: 'boolean' },
     lock: { type: 'boolean' },
     'log-dir': { type: 'string' },
     port: { type: 'string' },
@@ -41,6 +46,7 @@ const {
     'allow-host': { type: 'string', multiple: true },
     view: { type: 'string' },
     name: { type: 'string' },
+    token: { type: 'string' },
     role: { type: 'string' },
     model: { type: 'string' },
     provider: { type: 'string' },
@@ -71,6 +77,9 @@ if (o.level && !/^[1-5]$/.test(o.level)) die('--level must be 1 to 5');
 const logDir = o['log-dir'] ?? fileURLToPath(new URL('../runs', import.meta.url)),
   port = int(o.port, 8420, 'port'),
   seed = int(o.seed, 1, 'seed');
+const divided = o.divided?.split(',') as Role[] | undefined;
+if (divided && !divided.every((r) => ROLES.includes(r) && r !== 'observer'))
+  die(`--divided takes roles from ${ROLES.slice(0, -1).join(', ')}`);
 const session = (): Session => {
   const s = new Session({
     mission: o.mission,
@@ -80,6 +89,7 @@ const session = (): Session => {
     logDir,
     level: o.level === undefined ? undefined : int(o.level, 1, 'level'),
     world: o.world as World | undefined,
+    divided: divided && { roles: divided, switching: !!o.switching },
   });
   s.locked = !!o.lock;
   return s;
@@ -98,8 +108,19 @@ switch (o.help ? 'help' : cmd) {
   }
   case 'serve': {
     const { serveHttp } = await import('./server/http.ts');
-    await serveHttp(session(), port, o.host, o['allow-host']).catch((e: Error) => die(`Cannot listen on port ${port}: ${e.message}`));
-    console.log(`Farpoint: viewer http://localhost:${port}  MCP http://localhost:${port}/mcp`);
+    const s = session();
+    await serveHttp(s, port, o.host, o['allow-host']).catch((e: Error) => die(`Cannot listen on port ${port}: ${e.message}`));
+    if (!s.division) console.log(`Farpoint: viewer http://localhost:${port}  MCP http://localhost:${port}/mcp`);
+    else {
+      console.log(`Farpoint, divided team. Give each member only its own address:`);
+      for (const r of s.division.roles)
+        console.log(
+          `  ${r.padEnd(10)} http://localhost:${port}/mcp?token=${s.division.token(r)}   holds: ${s.division.duties(r).join(', ')}`,
+        );
+      console.log(
+        `  viewer     http://localhost:${port}/?token=${s.division.token('referee')}   (referee: sees everything, keep it from the members)`,
+      );
+    }
     break;
   }
   case 'call': {
@@ -110,7 +131,11 @@ switch (o.help ? 'help' : cmd) {
     } catch (e) {
       die(`Arguments are not valid JSON: ${(e as Error).message}`);
     }
-    const q = new URLSearchParams({ ...(o.name ? { name: o.name } : {}), ...(o.role ? { role: o.role } : {}) });
+    const q = new URLSearchParams({
+      ...(o.name ? { name: o.name } : {}),
+      ...(o.role ? { role: o.role } : {}),
+      ...(o.token ? { token: o.token } : {}),
+    });
     const r = await fetch(`http://127.0.0.1:${port}/api/tool?${q}`, {
       method: 'POST',
       body: JSON.stringify({ name: rest[0], args }),

@@ -4,6 +4,7 @@ import { remember } from '../missions/registry.ts';
 import type { Mission, ScenarioState } from '../missions/types.ts';
 import { Session } from '../server/session.ts';
 import { castaways } from './castaways.ts';
+import { convoy } from './convoy.ts';
 import { prospector } from './prospector.ts';
 import { shield } from './shield.ts';
 import { tanker } from './tanker.ts';
@@ -11,7 +12,7 @@ import { type Blueprint, type Context, type Family, type Identity, SLACK } from 
 
 export const FAMILIES: Record<string, Family> = Object.assign(
   Object.create(null),
-  Object.fromEntries([tanker, castaways, prospector, shield].map((f) => [f.id, f])),
+  Object.fromEntries([tanker, castaways, prospector, shield, convoy].map((f) => [f.id, f])),
 );
 /** Smallest acceptable room between the reference result and the bound. */
 const ROOM = 1.3;

@@ -27,6 +27,27 @@ export const teamTools: Record<string, Tool> = {
       };
     },
   },
+  ready: {
+    inert: () => true,
+    desc: 'Divided teams: say that time may pass as far as you are concerned. Advance waits until every active member is ready; each advance resets this.',
+    input: z.object({}),
+    run: (s, _, c) => {
+      if (!s.division) return { ready: true, note: 'This team shares all information; nobody has to wait.' };
+      const left = s.division.markReady(c.role);
+      return { ready: true, waiting_for: left };
+    },
+  },
+  act_as: {
+    inert: () => true,
+    desc: 'Divided missions flown by one agent: take another role and see what that role sees.',
+    input: z.object({ role: z.enum(['director', 'pilot', 'navigator', 'engineer', 'scientist']) }),
+    run: (s, a, c) => {
+      if (!s.division?.switching) fail('Roles are fixed in this session.');
+      if (!s.division!.roles.includes(a.role)) fail(`Roles in this mission: ${s.division!.roles.join(', ')}.`);
+      c.role = a.role;
+      return { role: a.role, holds: s.division!.duties(a.role) };
+    },
+  },
   go_no_go: {
     inert: () => true,
     desc: 'Team poll. action call: open a poll with question. vote: answer go or no-go with an optional reason. status: read the result. Polls inform; they do not block commands.',

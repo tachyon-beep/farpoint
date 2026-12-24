@@ -54,7 +54,17 @@ export function serveHttp(s: Session, port: number, host = '127.0.0.1', allow: s
     const hostname = at.replace(/:\d+$/, '');
     if (!/^(\d+\.\d+\.\d+\.\d+|localhost|\[[0-9a-f:]+\])$/i.test(hostname) && !allow.includes(hostname))
       return json(403, { error: `host '${hostname}' is not allowed; start the server with --allow-host ${hostname}` });
-    const role = (url.searchParams.get('role') ?? 'director') as Role,
+    const div = s.division,
+      token = url.searchParams.get('token') ?? /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '',
+      seat = div?.tokens.get(token),
+      open = url.pathname === '/mcp' || url.pathname.startsWith('/api/');
+    if (div && open && !seat) return json(401, { error: 'This is a divided session: every request needs the token of its member.' });
+    const watching = seat === 'referee';
+    if (watching && url.pathname === '/mcp') return json(403, { error: 'The referee token is for watching only.' });
+    if (div && open && !watching && !['/mcp', '/api/tool'].includes(url.pathname))
+      return json(403, { error: 'Members use tools; this address is for the referee.' });
+    if (watching && url.pathname === '/api/tool') return json(403, { error: 'The referee token is for watching only.' });
+    const role = (div && !watching && seat ? seat : (url.searchParams.get('role') ?? 'director')) as Role,
       name = url.searchParams.get('name') ?? role;
     if (!ROLES.includes(role)) return json(400, { error: `role must be one of ${ROLES.join(', ')}` });
     if (url.pathname === '/mcp') {
@@ -92,7 +102,7 @@ export function serveHttp(s: Session, port: number, host = '127.0.0.1', allow: s
     if (url.pathname === '/api/tool' && req.method === 'POST') {
       const b = (await body(req)) as { name: string; args?: unknown };
       let who = viewer;
-      if (url.searchParams.has('name') || url.searchParams.has('role')) {
+      if (div || url.searchParams.has('name') || url.searchParams.has('role')) {
         const k = `${name}/${role}`;
         who = callers.get(k) ?? s.join(name, role);
         callers.set(k, who);

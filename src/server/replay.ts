@@ -34,7 +34,8 @@ export function replay(file: string): ReplayResult {
     calls = 0,
     expected = '';
   for (const l of lines.slice(1) as LogLine[]) {
-    if (!l.tool) continue;
+    // Refusals in a divided team depend on who had spoken; they never changed anything.
+    if (!l.tool || (head.division && !l.ok)) continue;
     // The header already covers a successful start; a refused one is repeated against a locked session.
     if (l.tool === 'start_mission' && l.ok) continue;
     s.locked = l.tool === 'start_mission';

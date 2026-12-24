@@ -267,6 +267,7 @@ export const flightTools: Record<string, Tool> = {
       vessel: vessel.optional(),
       stop_on: z.enum(['all', 'failures', 'none']).optional(),
       samples: num.int().min(1).max(60).optional(),
+      override: z.boolean().optional().describe('Divided teams: do not wait for members who are not ready'),
       fields: z.array(z.string()).max(12).optional().describe('Variables to sample'),
     }),
     run: (s, a) => {

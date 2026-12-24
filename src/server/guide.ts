@@ -90,8 +90,9 @@ ACTIONS: ${Object.entries(ACTIONS)
     .map(([k, v]) => `${k} (${v})`)
     .join('; ')}.
 The same expressions work in advance {"until": "..."} and evaluate.`,
-  navigation:
-    (u) => `NODES: add_node {ut, prograde, normal, radial}; remove_nodes {id} deletes one (or all without id). To change a node, remove it and add another, or refine it with optimize_node. get_trajectory shows the resulting patches, encounters and closest approach. Burns are centred on ut. Capture burns often happen behind the moon, out of contact: an armed execute_node still runs, but new commands wait for link == 1.
+  navigation: (
+    u,
+  ) => `NODES: add_node {ut, prograde, normal, radial}; remove_nodes {id} deletes one (or all without id). To change a node, remove it and add another, or refine it with optimize_node. get_trajectory shows the resulting patches, encounters and closest approach. Burns are centred on ut. Capture burns often happen behind the moon, out of contact: an armed execute_node still runs, but new commands wait for link == 1.
 TRANSFER TO A MOON: from a circular low orbit, plan_transfer {target:'luma', periapsis:30000}; execute_node. Real burns are not instantaneous, so check get_trajectory afterwards and correct with optimize_node {body:'luma', periapsis:30000, start_ut: now + 3600} (a few m/s). Then advance until the SOI change; plan_maneuver circularize at periapsis; execute_node.
 TRANSFER TO A PLANET: from low orbit, plan_transfer finds windows and the ejection node. After leaving the home SOI, add a small correction with optimize_node (start from a zero node some days ahead), then capture at periapsis.
 RETURN: from orbit of a moon, plan_transfer {target:'tellus', periapsis:30000}.

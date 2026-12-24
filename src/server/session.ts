@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { Division } from './division.ts';
 import { newUniverse, Sim } from '../core/sim.ts';
 import type { Design } from '../core/design.ts';
 import type { Universe } from '../core/types.ts';
@@ -101,6 +102,10 @@ export interface SessionOptions {
   logDir?: string | null;
   /** Generated scenarios only. */ level?: number;
   world?: World;
+  /** Members see only their own part; with switching, one agent takes the roles in turn. */ divided?: {
+    roles: Role[];
+    switching?: boolean;
+  };
   /** Used while the reference solution is flown, before the final limits exist. */ trial?: Limits;
 }
 
@@ -118,6 +123,7 @@ export class Session {
   /** Increments whenever a mission starts. */ serial = 0;
   /** Rehearsals flown in this mission. */ rehearsals = 0;
   poll: Poll | null = null;
+  /** Set when members see only their own part of the picture. */ division: Division | null = null;
   private realismChoice: RealismName = 'classic';
   locked = false;
   /** Role of the caller being served. */ role: Role = 'director';
@@ -126,6 +132,7 @@ export class Session {
 
   constructor(opts: SessionOptions = {}) {
     this.dir = opts.logDir ?? null;
+    if (opts.divided) this.division = new Division(opts.divided.roles, opts.divided.switching);
     this.sim = new Sim(newUniverse(1));
     this.start(opts.mission ?? 'sandbox', opts.assist ?? 'standard', opts.seed ?? 1, opts.realism ?? 'classic', opts);
   }
@@ -194,6 +201,7 @@ export class Session {
         realism,
         ...(scenario ? { level } : {}),
         world,
+        ...(this.division ? { division: this.division.roles } : {}),
         designs: this.designs,
         started: new Date().toISOString(),
       });
@@ -226,6 +234,7 @@ export class Session {
     s.sim = new Sim(u);
     s.wire();
     s.designs = this.designs;
+    s.division = this.division;
     return s;
   }
 
@@ -265,7 +274,11 @@ export class Session {
       ran = false;
     try {
       if (!tool) throw new ToolError(`Unknown tool '${name}'. Tools: ${Object.keys(TOOLS).join(', ')}.`);
-      if (tool.roles && !tool.roles.includes(client.role))
+      const div = client === this.owner ? null : this.division;
+      div?.heard(client.role);
+      const no = div?.refuses(client.role, name, tool.roles) ?? div?.foreignIn(client.role, name, args);
+      if (no) throw new ToolError(no);
+      if (!div && tool.roles && !tool.roles.includes(client.role))
         throw new ToolError(
           `Your role '${client.role}' may not use ${name}. Allowed roles: ${tool.roles.join(', ')}. Ask a teammate with post_message.`,
         );
@@ -284,12 +297,15 @@ export class Session {
               .join('; ') +
             `. Accepted: ${signature(tool.input)}.`,
         );
+      if (div && name === 'advance') this.mayAdvance(div, client, !!parsed.data.override);
       ran = true;
       this.role = client.role;
       const acts = mutates && name !== 'advance' && !(tool.inert?.(parsed.data) ?? false);
       if (acts) sim.commit();
       const late = BY_RADIO.has(name) ? this.sendLater(name, parsed.data) : null,
-        out = late ?? tool.run(this, parsed.data, client);
+        raw = late ?? tool.run(this, parsed.data, client),
+        out = div ? div.scrub(client.role, name, raw) : raw;
+      if (div && name === 'advance') div.advanced();
       if (acts && !this.sim.u.mission.finished) track(this.sim, true);
       if (out && typeof out === 'object' && 'png' in out) {
         const { png, ...rest } = out as { png: Buffer };
@@ -362,6 +378,17 @@ export class Session {
       arrives_ut: at,
       note: `${v.name} is ${delay.toFixed(0)} light seconds away. The command runs on arrival; advance and read the command_received or command_failed event. For events there, upload a program in advance.`,
     };
+  }
+
+  /** In a divided team time passes only by agreement, or by an order that everyone can see. */
+  private mayAdvance(div: Division, client: Client, override: boolean): void {
+    const late = div.waitingFor(client.role);
+    if (!late.length) return;
+    if (!override) throw new ToolError(`Not everyone is ready: waiting for ${late.join(', ')}. They call ready when time may pass.`);
+    if (!div.holds(client.role, 'command'))
+      throw new ToolError(`Only the ${div.holder('command')} may override. Waiting for ${late.join(', ')}.`);
+    const text = `[order] ${client.name} let time pass without waiting for ${late.join(', ')}.`;
+    this.messages.push({ n: this.messages.length + 1, ut: this.sim.u.ut, from: client.name, role: client.role, text });
   }
 
   join(name: string, role: Role): Client {

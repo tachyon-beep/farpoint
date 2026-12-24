@@ -16,8 +16,9 @@
 
 **2. One instrument layer.** `VARS`, status, samples, programs, autopilots and public views read through it. Physics, scoring and the referee view use true values. If any path returned the truth, comparing two tools would expose a bad sensor for free.
 
-**3. Ownership is applied where values are read.** Each variable, status field and event field has one owner role. Filtering finished replies would be too late, because many are sentences or packed strings. Program expressions, including stored variables, are checked against the uploader's role.
-- The scan of finished replies stays, but only as a test.
+**3. Ownership is applied to names, not to finished text.** Each variable, field, event type and informing tool has one owner area. Requests that name a foreign quantity are refused before they run. Structured replies lose foreign fields before they become text, and tools whose replies are prose, such as `get_parts`, belong to one area as a whole.
+- Programs may watch any quantity, because the vessel's computer reads it and nobody is told. Refusing them would have left the pilot unable to fly an ascent. Program variables cannot be read back, since they could hold a copy.
+- An area whose usual holder is missing goes to a stand-in, so teams of any size cover everything.
 
 **4. Tokens for divided sessions.** The server prints one token per role and one for the referee. `/mcp` and all `/api` addresses require one. Ordinary sessions keep today's behaviour.
 

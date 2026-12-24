@@ -157,7 +157,7 @@ export const MISSIONS: Mission[] = [
   {
     id: 'crew-orbit',
     title: 'Round Trip',
-    tier: 2,
+    tier: 3,
     crewed: true,
     budget: 35000,
     deadline: 4 * DAY,
@@ -418,7 +418,7 @@ export const MISSIONS: Mission[] = [
   {
     id: 'luma-lander',
     title: 'Soft Landing',
-    tier: 4,
+    tier: 3,
     crewed: false,
     budget: 60000,
     deadline: 25 * DAY,
