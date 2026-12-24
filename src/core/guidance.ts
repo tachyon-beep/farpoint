@@ -41,7 +41,10 @@ export function shouldStage(v: Vessel): boolean {
   const live = new Set(burns(v, 1, 0).map((b) => b.e)), lit = t.engines.filter((e) => e.on);
   if (!live.size) return true;
   const gone = v.stages[0].flatMap((id) => { const p = t.byId.get(id); return p && def(p).decouple ? dropped(v, p) : []; });
-  if (gone.some((p) => live.has(p))) return false;
+  const firing = gone.filter((p) => live.has(p));
+  // One booster of a group is out: drop the group before uneven thrust turns the rocket.
+  if (firing.length && firing.every((p) => (p.res.solid ?? 0) < 0.08 * (p.cap.solid ?? 0)) && gone.some((p) => lit.includes(p) && !live.has(p))) return true;
+  if (firing.length) return false;
   if (gone.some((p) => lit.includes(p))) return true;
   const tanks = gone.filter((p) => p.cap.methalox);
   return v.fuelLines.length > 0 && tanks.length > 0 && tanks.every((p) => (p.res.methalox ?? 0) < 1e-6);

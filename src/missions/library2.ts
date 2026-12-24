@@ -79,7 +79,7 @@ export const CONTINGENCY: Mission[] = [
     objectives: [
       { id: 'survey', text: 'Complete an ore survey of a moon or another planet', points: 20, check: (s) => DEEP.some((b) => 'survey:' + b in s.u.flags) },
       { id: 'refine', text: 'Refine 600 kg of methalox away from Tellus', points: 50, check: (s) => (s.u.flags.refined ?? 0) >= 600 },
-      { id: 'orbit', text: 'The refining vessel returns to orbit there after producing the propellant', points: 30, check: (s) => 'refine' in s.u.mission.done && craft(s).some((v) => { if (v.ground || !DEEP.includes(v.body) || !v.parts.some((p) => def(p).refine)) return false; const o = orbitOf(s.u, v), b = s.u.sys.bodies[v.body]; return o.pe > b.radius + b.relief * 0.5 && o.ap < b.soi; }) },
+      { id: 'orbit', text: 'The refining vessel returns to orbit there after producing the propellant', points: 30, check: (s) => 'refine' in s.u.mission.done && craft(s).some((v) => { if (v.ground || !DEEP.includes(v.body) || !v.parts.some((p) => def(p).refine)) return false; const o = orbitOf(s.u, v), b = s.u.sys.bodies[v.body]; return o.pe > b.radius + b.relief && o.ap < b.soi; }) },
     ],
   },
   {

@@ -142,7 +142,7 @@ function polish(u: Universe, c: Conic, start: Burn, goal: Goal, timeScale: numbe
 
 export interface TransferPlan {
   kind: string; node: Burn; dv: number; departs: number; arrives: number; captureDv?: number; vInf?: number;
-  predicted: { periapsis: number; inclination: number } | null; alternatives?: { departs: number; tof: number; ejectDv: number; captureDv: number }[]; note?: string;
+  predicted: { periapsis: number; inclination: number } | null; faster?: { departs: number; tof: number; ejectDv: number; captureDv: number } | null; alternatives?: { departs: number; tof: number; ejectDv: number; captureDv: number }[]; note?: string;
 }
 
 /** Velocity at r on the hyperbola whose outgoing excess velocity is vinf. */
@@ -151,7 +151,7 @@ function departVelocity(mu: number, r: V3, vinf: V3): V3 {
   return add(scale(S, (s * (k + 1)) / 2), scale(R, (s * (k - 1)) / 2));
 }
 
-export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: number, opts: { after?: number; maxWait?: number } = {}): TransferPlan | string {
+export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: number, opts: { after?: number; maxWait?: number; before?: number } = {}): TransferPlan | string {
   const sys = u.sys, from = sys.bodies[v.body], to = sys.bodies[target], c = conicOf(u, v), o = orbitInfo(from.mu, v.r, v.v, u.ut);
   if (!to) return `Unknown body '${target}'.`;
   if (to.id === from.id) return `Already in the sphere of influence of ${to.name}. Use plan_maneuver to change this orbit.`;
@@ -190,7 +190,7 @@ export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: 
   const rPark = o.sma, plane = norm(o.h), vPark = Math.sqrt(from.mu / rPark), rp = to.radius + periapsis;
   type Opt = { t: number; f: number; c: number; vi: V3; ej: number; cap: number; va: number };
   const evalOpt = (t: number, f: number): Opt | null => {
-    if (t < t0) return null;
+    if (t < t0 || t + f > (opts.before ?? Infinity)) return null;
     const a = elementsToState(mu, ea, t), b = elementsToState(mu, eb, t + f), l = lambert(mu, a.r, b.r, f);
     if (!l) return null;
     const vi = sub(l.v1, a.v), va = len(sub(l.v2, b.v)), vh = Math.sqrt(dot(vi, vi) + (2 * from.mu) / rPark),
@@ -204,7 +204,8 @@ export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: 
     for (let k = 0.45; k < 1.7; k += 0.045) { const x = evalOpt(t0 + (span * i) / 120, hoh * k); if (x && (!r || x.c < r.c)) r = x; }
     if (r) row.push(r);
   }
-  if (!row.length) return 'No transfer found in the search window.';
+  if (!row.length) return opts.before ? planTransfer(u, v, target, periapsis, { ...opts, before: undefined }) : 'No transfer found in the search window.';
+  const quick = (w: Opt): Opt | null => { let r: Opt | null = null; for (let i = -4; i <= 4; i++) for (let k = 0.4; k < 0.9; k += 0.03) { const x = evalOpt(w.t + (i * span) / 240, hoh * k); if (x && x.f < w.f * 0.8 && (!r || x.c < r.c)) r = x; } return r; };
   const minima = row.filter((r, i) => (i === 0 || row[i - 1].c >= r.c) && (i === row.length - 1 || row[i + 1].c >= r.c)).sort((a, b) => a.c - b.c).slice(0, 4);
   let w = minima[0];
   for (let s = 1, i = 0; i < 9; i++, s *= 0.5) for (const a of [-1, 0, 1]) for (const q of [-1, 0, 1]) { const x = evalOpt(w.t + (a * s * span) / 120, w.f + q * s * hoh * 0.045); if (x && x.c < w.c) w = x; }
@@ -221,6 +222,7 @@ export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: 
     kind: 'interplanetary', node: fit.node, dv: nodeDv(fit.node), departs: fit.node.ut, arrives: fit.patch?.conic.t ?? w.t + w.f, captureDv: w.cap, vInf: w.va,
     predicted: fit.patch && { periapsis: fit.patch.o.pe - to.radius, inclination: fit.patch.o.inc / DEG },
     alternatives: minima.map((m) => ({ departs: m.t, tof: m.f, ejectDv: m.ej, captureDv: m.cap })),
+    faster: ((m) => (m ? { departs: m.t, tof: m.f, ejectDv: m.ej, captureDv: m.cap } : null))(quick(w)),
     note: `captureDv is to a loosely bound ellipse. ${fit.patch ? '' : `Predicted miss ${(fit.miss / 1000).toFixed(0)} km; correct mid-course with optimize_node. `}Long flights amplify burn errors: expect a small correction after leaving ${from.name}.`,
   };
 }

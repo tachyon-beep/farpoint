@@ -89,7 +89,7 @@ export function progress(s: Sim, c: Contract): { done: boolean; note: string } {
     case 'site': { const b = u.sys.bodies[p.body as string], goal = latLonDir(p.lat as number, p.lon as number), down = craft(u).filter((v) => v.body === b.id && v.ground && fresh(v) && v.visited.includes(b.id + ':landed')), d = Math.min(Infinity, ...down.filter((v) => !v.ground!.tipped).map((v) => angleBetween(v.ground!.dir, goal) * b.radius)); return { done: d < (p.range as number), note: Number.isFinite(d) ? `nearest landing ${k(d)} away` : down.length ? `${down[0].name} landed but tipped over; it must stand upright` : 'no upright landing yet' }; }
     case 'rescue': return { done: u.crew[p.name as string]?.status === 'recovered', note: u.crew[p.name as string]?.status ?? 'waiting' };
     case 'delivery': { const have = stock(u, p.what as 'supplies'); return { done: have >= (p.base as number) + (p.kg as number) - 1, note: `${Math.max(0, have - (p.base as number)).toFixed(0)} of ${p.kg} kg in the station's own stores` }; }
-    case 'relay': return { done: craft(u).some((v) => fresh(v) && v.body === p.body && !v.ground && v.parts.some((x) => def(x).antenna?.relay) && (() => { const o = orbitOf(u, v), b = bodyOf(u, v); return o.pe > b.radius + b.relief * 0.5 && o.ap < b.soi; })()), note: 'relay not in place' };
+    case 'relay': return { done: craft(u).some((v) => fresh(v) && v.body === p.body && !v.ground && v.parts.some((x) => def(x).antenna?.relay) && (() => { const o = orbitOf(u, v), b = bodyOf(u, v); return o.pe > b.radius + b.relief && o.ap < b.soi; })()), note: 'relay not in place' };
   }
 }
 

@@ -18,7 +18,7 @@ const flag = (s: Sim, k: string): boolean => k in s.u.flags;
 const orbits = (s: Sim, v: Vessel, body: string): boolean => {
   if (v.body !== body || v.ground) return false;
   const b = bodyOf(s.u, v), o = orbitOf(s.u, v);
-  return o.pe - b.radius > (b.atm?.height ?? b.relief * 0.5) && o.ap < b.soi;
+  return o.pe - b.radius > (b.atm?.height ?? b.relief) && o.ap < b.soi;
 };
 const alt = (s: Sim, v: Vessel): { pe: number; ap: number; inc: number; period: number; ecc: number } => { const b = bodyOf(s.u, v), o = orbitOf(s.u, v); return { pe: o.pe - b.radius, ap: o.ap - b.radius, inc: o.inc / DEG, period: o.period, ecc: o.ecc }; };
 const science = (s: Sim, body: string, sit?: string, since = 0): number => s.u.science.log.reduce((n, l) => n + (l.ut >= since && l.title.includes(`, ${s.u.sys.bodies[body].name} `) && (!sit || l.title.includes(sit)) ? l.value : 0), 0);
@@ -206,7 +206,7 @@ export const MISSIONS: Mission[] = [
   {
     id: 'rusk-lander', title: 'Rust and Dust', tier: 6, crewed: false, budget: 160000, deadline: 1500 * DAY, par: { cost: 55000, time: 600 * DAY }, team: true,
     brief: 'Land an uncrewed probe on Rusk intact and upright and transmit at least 120 science from its surface. The atmosphere is thin: parachutes help but will not finish the job.',
-    hints: ['Surface pressure is 7% of Tellus, so parachutes give about four times the sea-level speed.', 'Entry heating is mild below 1500 m/s.'],
+    hints: ['Air density is about 7% of Tellus, so expect two to three times the touchdown speed there; wind drift under parachutes can tip a lander over.', 'Entry heating is mild below 1500 m/s.'],
     objectives: [
       { id: 'arrive', text: 'Reach the sphere of influence of Rusk', points: 25, check: (s) => any(s, (v) => v.visited.includes('rusk')) },
       { id: 'land', text: 'Land upright on Rusk', points: 45, check: (s) => any(s, (v) => v.body === 'rusk' && !!v.ground && !v.ground.tipped) },

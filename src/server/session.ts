@@ -86,7 +86,7 @@ export class Session {
   rehearsalCopy(): Session {
     const s = new Session({ mission: 'sandbox', assist: this.sim.u.mission.assist }), u = structuredClone(this.sim.u);
     blind(u, false);
-    s.sim = new Sim(u); s.wire(); s.designs = this.designs; return s;
+    s.realismChoice = this.realismChoice; s.sim = new Sim(u); s.wire(); s.designs = this.designs; return s;
   }
 
   report(): Report & { toolCalls: number; toolErrors: number; rehearsals: number; toolUse: Record<string, number>; agents: Client[]; stateHash: string } {

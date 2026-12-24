@@ -80,7 +80,7 @@ export class Sim {
     let hottest = 0, passes = 0;
     const end = u.ut + limit, live = (): boolean => u.vessels.includes(c) && c.kind === 'craft';
     s.watch = () => { if (live()) for (const p of c.parts) hottest = Math.max(hottest, p.temp / def(p).maxTemp); };
-    const stays = (): boolean => altitude(u, c) > top && ['none', 'scan'].includes(nextEvent(u.sys, s.conic(c), true).type);
+    const stays = (): boolean => !(program && c.prog && !c.prog.done && u.ut < from + 2e5) && altitude(u, c) > top && ['none', 'scan'].includes(nextEvent(u.sys, s.conic(c), true).type);
     while (live() && !c.ground && u.ut < end && passes < 4 && !stays()) { const r = s.advance(end - u.ut); if (r.events.some((e) => e.type === 'atmosphere')) passes++; }
     const w = c.ground ? s.where(c) : null, last = [...u.events].reverse().find((e) => /landed|splashdown|vessel_lost|part_destroyed/.test(e.type));
     return { ended: c.ground ? (c.ground.splash ? 'splashed down' : c.ground.tipped ? 'landed, tipped over' : 'landed') : !live() ? 'destroyed' : passes >= 4 ? 'still in orbit after repeated passes through the upper atmosphere; lower the periapsis' : u.ut >= end ? 'still flying at the time limit' : 'stays in space on this path', ut: u.ut, ...(w ?? {}), touchdown: last?.msg, ...(who.length ? { crew: who.some((n) => u.crew[n].status === 'lost') ? 'LOST' : u.events.some((e) => e.type === 'crew_blackout') ? 'survive after a blackout' : 'survive' } : {}), maxG: c.stats.maxG, maxQ: c.stats.maxQ, hottest, ablator: total(c, 'ablator') };
@@ -203,7 +203,7 @@ export class Sim {
         const add1 = (k: string): boolean => (v.visited.includes(k) ? false : (v.visited.push(k), true));
         add1(b.id + ':space'); reach(u, v, b.id); reach(u, v, b.id + ':space');
         const o = orbitInfo(b.mu, v.r, v.v);
-        const stable = o.pe - b.radius > (top || b.relief * 0.5) && o.ap < b.soi; if (stable) reach(u, v, b.id + ':orbit');
+        const stable = o.pe - b.radius > (top || b.relief) && o.ap < b.soi; if (stable) reach(u, v, b.id + ':orbit');
         if (stable && add1(b.id + ':orbit')) this.event(v, 'orbit', `${v.name} is in a stable orbit of ${b.name}: ${((o.pe - b.radius) / 1000).toFixed(1)} x ${((o.ap - b.radius) / 1000).toFixed(1)} km, inclination ${((o.inc * 180) / Math.PI).toFixed(1)} deg.`);
       }
       this.trackNodes(v);
@@ -258,7 +258,7 @@ export class Sim {
     let nextSample = from + every, seen = mark;
     const interrupted = (): boolean => {
       if (!this.halt) return false;
-      const fresh = u.events.slice(seen).filter((e) => e.critical), bad = /lost|destroyed|failed|power_out|missed|anomaly|supplies|flare|radiation|blackout|asteroid/;
+      const fresh = u.events.slice(seen).filter((e) => e.critical), bad = u.vessels.some((v) => v.kind === 'craft' && !v.ground && v.parts.some((p) => p.crew.length)) ? /lost|destroyed|failed|power_out|missed|anomaly|supplies|flare|radiation|blackout|asteroid/ : /lost|destroyed|failed|power_out|missed|anomaly|blackout|asteroid/;
       seen = u.events.length; this.halt = false;
       const hit = fresh.find((e) => stop === 'all' || (stop === 'failures' && bad.test(e.type)));
       if (hit) reason = `event: ${hit.type}`;

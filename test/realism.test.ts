@@ -167,3 +167,16 @@ test('docking does not lend visits, launch dates or cargo to the partner', () =>
 test('waiting on the pad costs no supplies', () => {
   const s = real(1, { lifeSupport: true }); ok(s, 'launch', { design: { name: 'W', parts: [{ id: 'c', part: 'can-1' }] }, crew: ['Ada'] }); const v = s.sim.u.vessels[0], had = total(v, 'supplies'); ok(s, 'advance', { seconds: 60000 }); assert.equal(total(v, 'supplies'), had);
 });
+
+test('autostage drops a booster group when its first member burns out', () => {
+  const s = real(22, {}); ok(s, 'launch', { design: 'Selene', crew: ['Ada', 'Bex', 'Cyrus'] }); const v = s.sim.u.vessels[0], b = v.parts.filter((p) => p.cap.solid); assert.ok(b.length >= 2);
+  ok(s, 'stage', {}); ok(s, 'set_controls', { throttle: 1, attitude: 'pitch_heading', pitch: 90, heading: 90 }); ok(s, 'upload_program', { program: { autostage: true, phases: [{ throttle: 1, pitch: 90, heading: 90 }] } });
+  b[0].res.solid = 60; for (const q of b.slice(1)) q.res.solid = 300; const n = v.stages.length; s.sim.advance(3, { stop: 'none' }); assert.equal(v.stages.length, n - 1);
+});
+
+test('predict_landing can fly the uploaded program, and rehearsed tables stay readable', () => {
+  const s = real(1, {}); put(s, 'v', [{ id: 'c', part: 'probe-m' }, { id: 'b', part: 'bat-s', on: 'c', at: 'side' }, { id: 't', part: 'tank-m-4000', on: 'c' }, { id: 'e', part: 'eng-loft', on: 't' }], { body: 'luma', pe: 20000, ap: 20000 }); s.sim.u.vessels[0].parts[3].on = true;
+  ok(s, 'upload_program', { program: { phases: [{ until: 'ut > 500' }, { attitude: 'retrograde', until: 'pointing_error < 2' }, { throttle: 1, until: 'periapsis < -30000' }, { throttle: 0 }] } });
+  assert.match(ok(s, 'predict_landing', {}).result, /stays in space/); assert.match(ok(s, 'predict_landing', { with_program: true }).result, /destroyed|landed/);
+  const r = ok(s, 'simulate', { steps: [{ tool: 'advance', args: { seconds: 400, samples: 60, stop_on: 'none' } }] }).steps[0].result; assert.equal(typeof r, 'object'); assert.ok(r.samples.length > 10 && r.samples.length < 35);
+});

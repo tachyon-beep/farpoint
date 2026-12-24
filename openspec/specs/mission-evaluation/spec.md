@@ -40,3 +40,10 @@ The project SHALL provide a runner that plays missions with one model or a team 
 #### Scenario: Unavailable model
 - **WHEN** the model endpoint fails
 - **THEN** the run ends with a recorded error and partial score
+
+### Requirement: Contingency missions
+The library SHALL include missions on resupply, orbital refuelling, repair, storm sheltering, local resources, asteroid deflection and a campaign, each with a scripted solution.
+
+#### Scenario: Solvable
+- **WHEN** reference solutions run
+- **THEN** each new mission reaches its objectives

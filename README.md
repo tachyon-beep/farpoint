@@ -67,6 +67,11 @@ OPENAI_API_KEY=...    node src/cli.ts play --mission farside --provider openai -
 | rescue, luma-lander, lifeboat | 4 | Stranded crew; soft landing; crippled ship mid-flight |
 | farside, luma-crew, pip-sample, rusk-orbit | 5 | Relay plus far-side landing; crewed landing; sample return; another planet |
 | rusk-lander, grand-tour | 6 | Landing in thin air; gas giant and its moons |
+| resupply | 3 | Feed a stranded station crew before they starve |
+| depot, dead-bird | 4 | Fill an orbital propellant depot; find and repair a silent observatory |
+| storm-watch, homestead | 5 | Keep a crew alive through a solar flare at Luma; mine ore and refuel off-world |
+| deflection | 6 | Move or strike an asteroid of uncertain mass before it hits |
+| campaign | 6 | Run an agency for 240 days: contracts, funds, reputation, research |
 | sandbox | - | No goals, checkpoints allowed |
 
 ## Difficulty
@@ -79,11 +84,33 @@ OPENAI_API_KEY=...    node src/cli.ts play --mission farside --provider openai -
 | standard | node execution, transfer planner, optimiser, landing and link forecasts | 0.9 |
 | full | ascent, landing, rendezvous and docking autopilots | 0.75 |
 
+### Realism
+
+`--realism realistic` adds hazards. The default, `classic`, leaves them out so older results stay comparable; missions that depend on a hazard switch it on themselves.
+
+| Hazard | Effect | Answer |
+|---|---|---|
+| Failures | engines, tanks, antennas, panels, parachutes | spare parts, high build quality, reset, repair by an engineer |
+| Wind and loads | sideways winds bend or break a rocket flown off its airflow | forecasts, waiting, a gentler turn |
+| Engine limits | few restarts, minimum throttle | burn planning |
+| Life support | crews eat supplies and starve | supply boxes, recycler, resupply |
+| Solar flares | radiation, shorter radio range | shelter, turning the tail to the star, shadow, going home |
+| Radio | light delay to distant uncrewed craft, blackout in entry plasma | programs uploaded in advance |
+
+Failures are fixed by the seed and the launch, not by how a model divides its calls, and no tool reveals them in advance. The score factor is 1.15.
+
 `--seed` changes where planets and moons are, so launch windows and lighting cannot be memorised. The star system and parts are original for the same reason.
 
 ## Scoring
 
-Out of 100: 85 for objectives, 10 for cost and 5 for time against par once every objective is done, minus 20 per crew member lost. The report also lists tool calls, errors, propellant, launches and a state hash. `adjustedScore` applies the assist factor.
+Out of 100: 85 for objectives, 10 for cost and 5 for time against par once every objective is done, minus 20 per crew member lost. The report also lists tool calls, errors, propellant, launches and a state hash. `adjustedScore` applies the assist and realism factors.
+
+## Working like a flight team
+
+- `simulate` rehearses up to 12 calls on a copy of the mission, 12 times per mission. Random failures and flares are left out.
+- `go_no_go` lets one member poll the others before a commitment.
+- `get_environment` gives wind by altitude and warns of flares one day ahead.
+- `view_image` returns the orbit map or a vehicle drawing as PNG, for models that can see.
 
 ## Logs and replay
 
@@ -95,11 +122,12 @@ Every session writes a JSONL log with the state hash after each call. `node src/
 - 6-axis vehicle motion, staging, propellant flow and fuel lines, isp by pressure, gimbal, fins, reaction wheels, RCS
 - Drag, lift, Mach effects, stability, entry heating, ablation, parachutes, touchdown, tipping and break-up
 - Power and shadow, radio range and line of sight with relays, science by place, crew and EVA, docking, mining, rovers
+- Optional failures, weather, flares, life support, structural loads, engine limits and light delay (see Realism)
 - Any number of vessels at once, including boosters and relays
 
-The scripted solutions are guaranteed for seed 1. Most also work on other seeds; `grand-tour` does not on some, because its script ignores how each flyby bends the path.
+The scripted solutions are guaranteed for seed 1 in classic mode. They do not react to trouble, so several fail in realistic mode. Most also work on other seeds; `grand-tour` does not on some, because its script ignores how each flyby bends the path.
 
-Left out: gravity from several bodies at once, structural flex, detailed aerodynamics, signal delay, a drag-and-drop editor.
+Left out: gravity from several bodies at once, structural flex, detailed aerodynamics, a drag-and-drop editor.
 
 ## Layout
 
