@@ -80,6 +80,19 @@ export interface StateView {
     score: number;
     maxScore: number;
     objectives: { id: string; text: string; points: number; done: boolean }[];
+    /** Generated scenarios only. */ scenario: {
+      level: number;
+      world: string;
+      seed: number;
+      label: string;
+      unit: string;
+      value: number;
+      /** Values that earn 60 and 100 points. */ witness: number;
+      bound: number;
+      /** How points grow between the two marks. */ scale: string;
+      /** Points for the value alone, before crew losses. */ points: number;
+      /** Directives issued so far. */ directives: { ut: number; text: string }[];
+    } | null;
   } | null;
   realism: string;
   environment: {
@@ -96,12 +109,36 @@ export interface StateView {
   } | null;
   messages: { ut: number; from: string; role: string; text: string }[];
   /** Index one past the newest frame. */ frameEnd: number;
-  /** What the instruments do not tell; only for a referee. */ referee?: {
-    vessel: string;
-    faults: { part: string; cause: string; since: number; found: boolean }[];
-    resources: Record<string, number>;
-    q: Quat;
+  /** What the instruments do not tell; only for a referee. */ referee?: TruthView[];
+  /** Members of a divided team; only for a referee. */ team?: {
+    /** One agent takes the roles in turn, so nobody waits. */ switching: boolean;
+    members: {
+      role: string;
+      holds: string[];
+      /** `silent` members no longer hold up the clock. */ state: 'ready' | 'waiting' | 'silent';
+      calls: number;
+    }[];
+  };
+}
+export interface TruthView {
+  vessel: string;
+  faults: {
+    part: string;
+    cause: string;
+    /** Null when the moment is not recorded. */ since: number | null;
+    /** Its symptoms have been announced. */ told: boolean;
+    /** The crew knows it by name. */ found: boolean;
   }[];
+  resources: Record<string, number>;
+  /** Methalox by tank, kg: what the gauge shows and what is there. */ tanks: { part: string; gauge: number; actual: number }[];
+  q: Quat;
+}
+/** GET /api/telemetry?vessel=ID: recorded instrument channels, oldest first, ending with the present. */
+export interface TelemetryView {
+  vessel: string;
+  /** Without contact only a referee gets readings. */ contact: boolean;
+  /** As in get_telemetry: `name` or `name:part`. */ channels: string[];
+  /** Time, then one value per channel. */ rows: (number | null)[][];
 }
 /** GET /api/frames?since=N (at most 3000 per reply). `first` is the index of frames[0]. */
 export interface FramesView {

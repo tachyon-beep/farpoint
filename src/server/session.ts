@@ -124,6 +124,7 @@ export class Session {
   /** Increments whenever a mission starts. */ serial = 0;
   /** Rehearsals flown in this mission. */ rehearsals = 0;
   poll: Poll | null = null;
+  /** A log records what was allowed; roles need no second check. */ replaying = false;
   /** Set when members see only their own part of the picture. */ division: Division | null = null;
   private realismChoice: RealismName = 'classic';
   locked = false;
@@ -235,7 +236,7 @@ export class Session {
     s.sim = new Sim(u);
     s.wire();
     s.designs = this.designs;
-    s.division = this.division;
+    s.division = this.division?.aside() ?? null;
     return s;
   }
 
@@ -279,7 +280,7 @@ export class Session {
       div?.heard(client.role);
       const no = div?.refuses(client.role, name, tool.roles) ?? div?.foreignIn(client.role, name, args);
       if (no) throw new ToolError(no);
-      if (!div && tool.roles && !tool.roles.includes(client.role))
+      if (!div && !this.replaying && tool.roles && !tool.roles.includes(client.role))
         throw new ToolError(
           `Your role '${client.role}' may not use ${name}. Allowed roles: ${tool.roles.join(', ')}. Ask a teammate with post_message.`,
         );
@@ -386,6 +387,11 @@ export class Session {
     };
   }
 
+  /** Those of these quantities that a member may read. */
+  common(role: Role, names: string[]): string[] {
+    const theirs = this.division?.foreign(role, names).map((x) => x.name) ?? [];
+    return names.filter((n) => !theirs.includes(n));
+  }
   /** In a divided team time passes only by agreement, or by an order that everyone can see. */
   private mayAdvance(div: Division, client: Client, override: boolean): void {
     const late = div.waitingFor(client.role);

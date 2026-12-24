@@ -87,6 +87,7 @@ export const designTools: Record<string, Tool> = {
         fail(`The pad is occupied by ${u.vessels.find((v) => v.ground && v.launched === null)!.id}. Launch it or recover_vessel it first.`);
       const locked = lockedParts(u, c.craft);
       if (locked.length) fail(`Locked parts: ${locked.join(', ')}. See the research tool.`);
+      if (missionOf(u)?.grounded) fail('Nothing can be launched in this mission.');
       const limit = missionOf(u)?.massLimit;
       if (limit && c.summary!.mass > limit)
         fail(`${d.name} weighs ${c.summary!.mass.toFixed(0)} kg; this mission allows ${limit} kg on the pad.`);
@@ -95,7 +96,7 @@ export const designTools: Record<string, Tool> = {
         left = u.mission.budget - (u.spent - u.recovered);
       if (cost > left) fail(`${d.name} costs ${cost.toFixed(0)} but only ${left.toFixed(0)} funds remain.`);
       const free = Object.values(u.crew)
-          .filter((x) => x.status === 'available' || x.status === 'recovered')
+          .filter((x) => !x.guest && (x.status === 'available' || x.status === 'recovered'))
           .map((x) => x.name),
         seatN = c.summary!.crewCapacity;
       const crew = Array.isArray(a.crew) ? a.crew : free.slice(0, a.crew ?? (c.summary!.uncrewedControl ? 0 : Math.min(1, seatN)));

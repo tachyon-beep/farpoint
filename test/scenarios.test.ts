@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { missionOf } from '../src/missions/registry.ts';
 import { placeInOrbit } from '../src/missions/setup.ts';
 import { FAMILIES, forget, prepare } from '../src/scenarios/engine.ts';
 import { SLACK } from '../src/scenarios/types.ts';
@@ -156,4 +157,35 @@ test('a coasting vessel points at where its target is now', () => {
   ok(s, 'set_controls', { vessel: 'depot', attitude: 'target' });
   ok(s, 'advance', { seconds: 600 });
   assert.ok(ok(s, 'get_status', { vessel: 'depot' }).attitude.error < 0.5);
+});
+
+test('the same person counts once, however often they are flown and recovered', () => {
+  const s = open('castaways'),
+    u = s.sim.u,
+    home = (health: number, ut: number): void =>
+      void u.recoveries.push({ ...structuredClone(sample), crew: ['Nova'], health: { Nova: health }, ut } as (typeof u.recoveries)[number]),
+    sample = { vessel: 'x', visited: [], launched: 0, been: {} };
+  home(0.8, 10);
+  const once = s.report().scenario!.value;
+  home(1, 20);
+  assert.equal(once, 0.8);
+  assert.equal(s.report().scenario!.value, once);
+  u.crew.Nova.status = 'recovered';
+  assert.match(s.call('launch', { design: 'Pathfinder', crew: ['Nova'] }).text, /not available/);
+  assert.match(open('convoy').call('launch', { design: 'Courier' }).text, /Nothing can be launched/);
+});
+
+test('an asteroid passing a moon is judged by the orbit it returns to, and forecasts assume its mass', () => {
+  const s = open('shield'),
+    rock = s.sim.u.vessels[0],
+    m = missionOf(s.sim.u)!;
+  assert.equal(m.measure!.value(s.sim), 0);
+  const luma = s.sim.u.sys.bodies.luma;
+  rock.body = 'luma';
+  rock.r = [luma.soi * 0.9, 0, 0];
+  rock.v = [0, 150, 0];
+  s.sim.touch(rock);
+  assert.ok(m.measure!.value(s.sim) < 1e5);
+  const seen = open('shield').rehearsalCopy().sim.u.vessels[0].parts[0].res.ore;
+  assert.equal(seen, 130000);
 });

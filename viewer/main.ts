@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { callTool } from './api.ts';
+import { callTool, token } from './api.ts';
 import { FlightView, makeStars } from './flight.ts';
 import { fmtMass, fmtNum, fmtSpeed, words } from './format.ts';
 import { $, el, Hud, toast } from './hud.ts';
+import { Instruments } from './instruments.ts';
 import { MapView } from './map.ts';
 import { type Focus, Overlay } from './overlay.ts';
 import { ATTITUDES, Pilot, WARPS } from './pilot.ts';
@@ -25,7 +26,10 @@ function makeRenderer(): THREE.WebGLRenderer | null {
 const store = new Store(),
   play = new Playback(store),
   pilot = new Pilot(store),
-  hud = new Hud();
+  hud = new Hud(),
+  instruments = new Instruments();
+/** A referee sees everything and may not act. Until the first answer, a token in the address is taken for a referee's. */
+const watching = (): boolean => (store.state ? !!store.state.referee : !!token);
 const stage = $('stage'),
   renderer = makeRenderer();
 renderer?.setClearColor(0x05070a);
@@ -43,7 +47,7 @@ let view: 'flight' | 'map' = 'flight',
 const poseOf = (id: string | null) => store.posesAt(play.t).find((p) => p.id === id);
 function select(id: string | null): void {
   selected = id;
-  pilot.vessel = store.get(id)?.kind === 'craft' ? id : null;
+  pilot.vessel = !watching() && store.get(id)?.kind === 'craft' ? id : null;
   if (id) map.look({ kind: 'vessel', id }, poseOf(id));
 }
 function setView(v: 'flight' | 'map'): void {
@@ -255,13 +259,21 @@ function syncControls(): void {
       s = store.weightEnd - a;
     scrub.value = String(s > 0 ? ((store.toWeight(play.t) - a) / s) * 10000 : 10000);
   }
-  $('net').hidden = store.online;
   const empty = !!store.state && !selected && view === 'flight' && play.live;
   $('notice').hidden = !!renderer && !empty;
   $('notice-launch').hidden = !empty;
   $('notice-text').textContent = renderer
     ? 'The launch pad is empty.'
     : 'No picture: this browser cannot create a WebGL 2 context. Turn on hardware acceleration and reload. The panels and controls still work.';
+}
+
+/** Shows whether the server answers, and as what it takes this viewer. */
+function syncAccess(waited: boolean): void {
+  document.body.classList.toggle('watching', watching() || !!store.refused);
+  $('referee').hidden = !store.state?.referee;
+  $('refused').hidden = !store.refused;
+  $('refused-text').textContent = store.refused ?? '';
+  $('net').hidden = store.online || !!store.refused || !waited;
 }
 
 let focusKey = '';
@@ -370,50 +382,95 @@ async function openDesigns(): Promise<void> {
 }
 $('open-designs').onclick = $('notice-launch').onclick = () => void openDesigns();
 
+interface MissionRow {
+  id: string;
+  title: string;
+  tier: number;
+}
+interface FamilyRow {
+  id: string;
+  title: string;
+  tests: string;
+}
 async function openMissions(): Promise<void> {
-  if (store.state?.realism === 'realistic') $<HTMLSelectElement>('realism').value = 'realistic';
+  const now = store.state?.realism ?? '';
+  if (['realistic', 'expert'].includes(now)) $<HTMLSelectElement>('realism').value = now;
   const body = $('missions-body');
   body.replaceChildren(el('p', { className: 'empty' }, 'Loading missions.'));
   dialog('missions').showModal();
   const r = await callTool('list_missions'),
-    list = (r.data as { missions?: { id: string; title: string; tier: number }[] } | undefined)?.missions;
-  if (!r.ok || !list) {
+    data = r.data as { missions: MissionRow[]; generated: FamilyRow[] } | undefined;
+  if (!r.ok || !data) {
     body.replaceChildren(el('p', { className: 'empty' }, r.text));
     return;
   }
+  const problem = el('p', { className: 'problem', role: 'alert', hidden: true }),
+    level = el('select', null, ...[1, 2, 3, 4, 5].map((n) => el('option', { value: String(n) }, String(n))));
+  const starter = (mission: string, more: () => Record<string, unknown>): HTMLElement => {
+    const go = el('button', { className: 'primary' }, 'Start'),
+      cell = el('td', { className: 'num' }, go);
+    go.onclick = async () => {
+      const all = body.querySelectorAll('button');
+      for (const b of all) b.disabled = true;
+      go.textContent = 'Preparing';
+      problem.hidden = true;
+      pilot.running = false;
+      const x = await pilot.act(
+        'start_mission',
+        {
+          mission,
+          assist: $<HTMLSelectElement>('assist').value,
+          realism: $<HTMLSelectElement>('realism').value,
+          world: $<HTMLSelectElement>('world').value,
+          seed: Math.round($<HTMLInputElement>('seed').valueAsNumber) || 1,
+          ...more(),
+        },
+        (why) => {
+          problem.textContent = why;
+          problem.hidden = false;
+          body.scrollTop = 0;
+        },
+      );
+      go.textContent = 'Start';
+      for (const b of all) b.disabled = false;
+      if (x.ok) dialog('missions').close();
+    };
+    return cell;
+  };
+  const table = (head: HTMLElement[], rows: HTMLElement[]): HTMLElement =>
+    el('table', null, el('thead', null, el('tr', null, ...head, el('th', null))), el('tbody', null, ...rows));
   body.replaceChildren(
+    problem,
     el('p', { className: 'empty' }, 'Starting a mission discards the current one for everyone connected.'),
+    el('h2', { className: 'part' }, 'Generated scenarios', el('label', null, 'Level ', level)),
     el(
-      'table',
-      null,
-      el('thead', null, el('tr', null, el('th', null, 'Mission'), el('th', { className: 'num' }, 'Tier'), el('th', null))),
-      el(
-        'tbody',
-        null,
-        ...list.map((m) => {
-          const go = el('button', { className: 'primary' }, 'Start');
-          go.onclick = async () => {
-            go.disabled = true;
-            pilot.running = false;
-            const x = await pilot.act('start_mission', {
-              mission: m.id,
-              assist: $<HTMLSelectElement>('assist').value,
-              realism: $<HTMLSelectElement>('realism').value,
-              seed: Math.round($<HTMLInputElement>('seed').valueAsNumber) || 1,
-            });
-            go.disabled = false;
-            if (x.ok) dialog('missions').close();
-          };
-          const row = el('td', null, go);
-          row.style.textAlign = 'right';
-          return el(
-            'tr',
-            null,
-            el('td', null, el('b', null, m.title), el('div', { className: 'desc' }, m.id)),
-            el('td', { className: 'num' }, String(m.tier)),
-            row,
-          );
-        }),
+      'p',
+      { className: 'empty' },
+      'Each seed gives another instance. The server first flies a reference solution, which can take a while.',
+    ),
+    table(
+      [el('th', null, 'Family'), el('th', null, 'Tests')],
+      data.generated.map((f) =>
+        el(
+          'tr',
+          null,
+          el('td', null, el('b', null, f.title), el('div', { className: 'desc' }, f.id)),
+          el('td', { className: 'desc' }, f.tests),
+          starter(f.id, () => ({ level: Number(level.value) })),
+        ),
+      ),
+    ),
+    el('h2', { className: 'part' }, 'Fixed missions'),
+    table(
+      [el('th', null, 'Mission'), el('th', { className: 'num' }, 'Tier')],
+      data.missions.map((m) =>
+        el(
+          'tr',
+          null,
+          el('td', null, el('b', null, m.title), el('div', { className: 'desc' }, m.id)),
+          el('td', { className: 'num' }, String(m.tier)),
+          starter(m.id, () => ({})),
+        ),
       ),
     ),
   );
@@ -428,6 +485,7 @@ addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   if (document.querySelector('dialog[open]') || t.matches('select, input:not([type=range], [type=checkbox])') || e.altKey || e.metaKey)
     return;
+  if (watching() && [' ', ...'zxwsadrt,<.>'].includes(e.key.toLowerCase())) return;
   if (e.key === 'Shift' || e.key === 'Control' || e.key === '=' || e.key === '+' || e.key === '-') {
     held.add(e.key);
     return;
@@ -577,10 +635,8 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
   const dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
   last = now;
-  if (!store.ready || !store.state) {
-    $('net').hidden = store.online || now < 3000;
-    return;
-  }
+  syncAccess(now > 3000);
+  if (!store.ready || !store.state) return;
   if (renderer) adapt(dt);
   holdThrottle(dt);
   play.steady = pilot.running;
@@ -601,6 +657,7 @@ function frame(now: number): void {
     hudAt = now;
     hud.lists(store, store.state, selected);
     hud.vessel(store, poses, selected, play.t);
+    instruments.draw(selected, play.t, play.caughtUp);
     syncControls();
     syncFocus();
     drawTicks();
@@ -612,6 +669,7 @@ setView('flight');
 void (async () => {
   for (;;) {
     await store.poll();
-    await new Promise((f) => setTimeout(f, store.online ? 330 : 1500));
+    if (store.online) await instruments.poll(store, selected);
+    await new Promise((f) => setTimeout(f, store.online ? 330 : store.refused ? 5000 : 1500));
   }
 })();

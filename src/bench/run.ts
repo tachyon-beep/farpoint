@@ -149,7 +149,7 @@ export async function runSuite(req: RunRequest): Promise<Outcome> {
           run: out,
         };
       let whole: number | null = null;
-      if (p.kind !== 'api' && p.dollarsPerEpisode > 0) {
+      if (p.kind !== 'api') {
         whole = ledger.reserve(name, p.dollarsPerEpisode);
         if (whole === null) {
           halted ??= limit;

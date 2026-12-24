@@ -113,12 +113,13 @@ async function play(dir: string, t: Task): Promise<EpisodeResult> {
   /** The limit that was reached; from then on nothing can be done any more. */
   let closed: string | null = null;
   const finished = (): boolean => session.sim.u.mission.finished,
-    stop = (): string | null =>
+    // The last reply allowed may still act; only another one may not be asked for.
+    stop = (acting = false): string | null =>
       (closed ??= finished()
         ? null
         : session.calls >= limits.toolCalls
           ? 'tool call limit'
-          : used.turns >= limits.turns
+          : used.turns >= limits.turns + (acting ? 1 : 0)
             ? 'turn limit'
             : used.tokens >= limits.tokens
               ? 'token limit'
@@ -128,7 +129,7 @@ async function play(dir: string, t: Task): Promise<EpisodeResult> {
                   ? 'time limit'
                   : null);
   session.call = (...a) => {
-    const over = stop();
+    const over = stop(true);
     return over ? { ok: false, text: `This episode has ended: ${over} reached.` } : call.apply(session, a);
   };
   const roles: Role[] = !div ? ['director'] : div.switching ? [div.roles[0]] : div.roles,
@@ -206,6 +207,7 @@ async function play(dir: string, t: Task): Promise<EpisodeResult> {
     ({ usage, excluded } = r);
     dollars = r.dollars ?? p.dollarsPerEpisode;
     if (r.failure && !closed) [status, end] = ['invalid', r.failure];
+    else if (!session.clients.size && !session.calls) [status, end] = ['invalid', 'the agent program never connected'];
     else end = closed ?? 'agent program ended';
   } else {
     writeFileSync(join(dir, 'connection.txt'), names.map((n, i) => `== ${n} ==\n${brief(i)}`).join('\n'), { mode: 0o600 });

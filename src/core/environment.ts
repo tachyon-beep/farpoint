@@ -4,6 +4,7 @@ import { hash01, rng } from './rng.ts';
 import type { Universe, Vessel } from './types.ts';
 import { kindOf } from './faults.ts';
 import { shown } from './instruments.ts';
+import { natural } from './vessel.ts';
 
 export const DAY = 21549;
 /** Switchable departures from the nominal world. */
@@ -98,6 +99,8 @@ export const activeFlare = (u: Universe, t = u.ut): Flare | null =>
   flares(u)
     .filter((f) => t >= f.start && t < f.end)
     .sort((a, b) => b.level - a.level)[0] ?? null;
+/** Assumed for a free asteroid in forecasts, kg on top of the empty rock. */
+const NOMINAL_ORE = 130e3;
 /**
  * Removes everything the caller must not learn from a forecast: failures not yet shown and flares not yet announced.
  * The copy starts from what the instruments indicate, with undiagnosed parts healthy.
@@ -107,6 +110,11 @@ export function blind(u: Universe, weather = true): void {
   u.flares = weather ? flares(u).filter((f) => u.ut < f.end && f.start <= u.ut + DAY) : [];
   u.realism = { ...u.realism, failures: false, storms: false };
   for (const v of u.vessels) {
+    // What an asteroid weighs is not known before something holds it.
+    if (natural(v)) {
+      for (const p of v.parts) p.res = { ...p.res, ore: NOMINAL_ORE };
+      v.rev++;
+    }
     const seen = shown(v);
     if (seen !== v) {
       v.q = seen.q;

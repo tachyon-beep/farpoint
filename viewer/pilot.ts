@@ -1,4 +1,5 @@
 import { clamp } from '../src/core/vec.ts';
+import type { ToolReply } from '../src/server/contract.ts';
 import { callTool } from './api.ts';
 import { toast } from './hud.ts';
 import type { Store } from './store.ts';
@@ -105,10 +106,10 @@ export class Pilot {
     this.sending = false;
   }
 
-  async act(name: string, args: Record<string, unknown>): Promise<Awaited<ReturnType<typeof callTool>>> {
+  async act(name: string, args: Record<string, unknown>, fail: (why: string) => void = (why) => toast(why, true)): Promise<ToolReply> {
     this.onAct();
     const r = await callTool(name, args);
-    if (!r.ok) toast(r.text, true);
+    if (!r.ok) fail(r.text);
     await this.store.poll();
     return r;
   }

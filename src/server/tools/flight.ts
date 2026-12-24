@@ -286,7 +286,7 @@ export const flightTools: Record<string, Tool> = {
       override: z.boolean().optional().describe('Divided teams: do not wait for members who are not ready'),
       fields: z.array(z.string()).max(12).optional().describe('Variables to sample'),
     }),
-    run: (s, a) => {
+    run: (s, a, c) => {
       const u = s.sim.u,
         list = u.vessels.filter((v) => v.kind === 'craft');
       if (a.seconds === undefined && !a.until) fail('Give seconds, until, or both.');
@@ -303,7 +303,8 @@ export const flightTools: Record<string, Tool> = {
         for (const n of compile(a.until).names)
           if (!(n in VARS) && !(v?.prog && n in v.prog.vars)) fail(`Unknown variable '${n}'. Variables: ${Object.keys(VARS).join(', ')}.`);
       }
-      const fields: string[] = a.fields ?? ['altitude', 'surface_speed', 'vertical_speed', 'pitch', 'q', 'apoapsis', 'periapsis'];
+      const fields: string[] =
+        a.fields ?? s.common(c.role, ['altitude', 'surface_speed', 'vertical_speed', 'pitch', 'q', 'apoapsis', 'periapsis']);
       for (const f of fields) if (!(f in VARS)) fail(`Unknown field '${f}'. Fields: ${Object.keys(VARS).join(', ')}.`);
       s.sim.onSample = (row, x) => {
         for (const f of fields) row[f] = VARS[f][1](u, x);

@@ -4,10 +4,13 @@ import { createServer, type IncomingMessage, type Server as HttpServer, type Ser
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { FramesView } from './contract.ts';
+import { channelsOf, readAll } from '../core/instruments.ts';
+import type { Vessel } from '../core/types.ts';
+import type { FramesView, TelemetryView } from './contract.ts';
 import { mcpFor } from './mcp.ts';
 import { stateView, systemView } from './views.ts';
 import { type Client, type Role, ROLES, type Session } from './session.ts';
+import { seen } from './tools/shared.ts';
 
 const ROOT = fileURLToPath(new URL('../../viewer/', import.meta.url));
 const TYPES: Record<string, string> = {
@@ -26,6 +29,24 @@ export function framesView(s: Session, since: number): FramesView {
   return { first, next: first + out.length, frames: out };
 }
 
+/** The same readings as get_telemetry, under the same condition of contact unless a referee asks. */
+function telemetryView(s: Session, v: Vessel, referee: boolean): TelemetryView {
+  const contact = seen(s, v);
+  if (!contact && !referee) return { vessel: v.id, contact, channels: [], rows: [] };
+  const { ut } = s.sim.u,
+    channels = channelsOf(v),
+    past = (s.sim.history.get(v.id) ?? []).filter((r) => r.ut < ut);
+  return {
+    vessel: v.id,
+    contact,
+    channels,
+    rows: [...past, { ut, ...readAll(s.sim.u, v) } as Record<string, number>].map((r) => [
+      r.ut,
+      ...channels.map((k) => (Number.isFinite(r[k]) ? +r[k].toPrecision(5) : null)),
+    ]),
+  };
+}
+
 async function body(req: IncomingMessage): Promise<unknown> {
   const parts: Buffer[] = [];
   let n = 0;
@@ -37,8 +58,11 @@ async function body(req: IncomingMessage): Promise<unknown> {
   return parts.length ? JSON.parse(Buffer.concat(parts).toString()) : undefined;
 }
 
-/** Serves MCP at /mcp, the JSON API at /api and the viewer at /. Listens on localhost only unless a host is given. */
-export function serveHttp(s: Session, port: number, host = '127.0.0.1', allow: string[] = []): Promise<HttpServer> {
+/**
+ * Serves MCP at /mcp, the JSON API at /api and the viewer at /. Listens on localhost only unless a host is given.
+ * `referee` is the referee's token in an undivided session, where everybody else needs none; a divided one has its own.
+ */
+export function serveHttp(s: Session, port: number, host = '127.0.0.1', allow: string[] = [], referee?: string): Promise<HttpServer> {
   const links = new Map<string, StreamableHTTPServerTransport>(),
     viewer: Client = { name: 'viewer', role: 'director', calls: 0, errors: 0, seen: 0, online: true },
     callers = new Map<string, Client>();
@@ -56,9 +80,10 @@ export function serveHttp(s: Session, port: number, host = '127.0.0.1', allow: s
       return json(403, { error: `host '${hostname}' is not allowed; start the server with --allow-host ${hostname}` });
     const div = s.division,
       token = url.searchParams.get('token') ?? /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '',
-      seat = div?.tokens.get(token),
+      seat = div ? div.tokens.get(token) : referee && token === referee ? 'referee' : undefined,
       open = url.pathname === '/mcp' || url.pathname.startsWith('/api/');
     if (div && open && !seat) return json(401, { error: 'This is a divided session: every request needs the token of its member.' });
+    if (!div && referee && open && token && !seat) return json(401, { error: 'Unknown token; without one this session is open to all.' });
     const watching = seat === 'referee';
     if (watching && url.pathname === '/mcp') return json(403, { error: 'The referee token is for watching only.' });
     if (div && open && !watching && !['/mcp', '/api/tool'].includes(url.pathname))
@@ -96,7 +121,11 @@ export function serveHttp(s: Session, port: number, host = '127.0.0.1', allow: s
       return;
     }
     if (url.pathname === '/api/system') return json(200, systemView(s));
-    if (url.pathname === '/api/state') return json(200, stateView(s));
+    if (url.pathname === '/api/state') return json(200, stateView(s, { referee: watching }));
+    if (url.pathname === '/api/telemetry') {
+      const v = s.sim.find(url.searchParams.get('vessel') ?? '');
+      return v?.kind === 'craft' ? json(200, telemetryView(s, v, watching)) : json(404, { error: 'no such vessel' });
+    }
     if (url.pathname === '/api/frames') return json(200, framesView(s, Number(url.searchParams.get('since')) || 0));
     if (url.pathname === '/api/report') return json(200, s.report());
     if (url.pathname === '/api/tool' && req.method === 'POST') {

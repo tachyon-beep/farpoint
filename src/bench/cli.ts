@@ -1,9 +1,10 @@
-import { accessSync, constants, writeFileSync } from 'node:fs';
-import { delimiter, isAbsolute, join, relative } from 'node:path';
+import { accessSync, constants, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Chat, type Usage } from '../eval/runner.ts';
 import { type Api, cost, keySource, loadParticipant, type Participant, redactor, worstCost } from './participant.ts';
+import { Ledger } from './ledger.ts';
 import { analyse, htmlReport, textReport } from './report.ts';
 import { runSuite } from './run.ts';
 import { episodeOf, loadSuite, parseSuite, readJson, refusal, replacement, type Suite } from './suite.ts';
@@ -15,7 +16,8 @@ const HELP = `farpoint bench <command>
   doctor                Check --participant <file> without using the network; [--ping] makes one small paid request
   plan <suite.json>     Number of episodes and likely cost for each --participant <file>
   run <suite.json>      Play the suite: --participant <file> (repeatable) [--out bench/runs/<suite>] [--parallel 4]
-                        Repeating the command continues where it stopped. [--max-dollars 200] limits all spending in --out.
+                        Repeating the command continues where it stopped. [--max-dollars 200] limits the spending of
+                        this run and all others in the same parent directory together.
   report <directory>    Results as text and as report.html in the same directory
 
 Keys come from the variable named in the participant file, FARPOINT_API_KEY by default. --allow-default-key also
@@ -167,6 +169,15 @@ function plan(suite: Suite, l: Participant[], max: number): number {
   return 0;
 }
 
+/** Spending recorded by the other runs in the same parent directory. */
+function spentBeside(out: string): number {
+  const parent = dirname(out);
+  if (!existsSync(parent)) return 0;
+  return readdirSync(parent)
+    .map((d) => join(parent, d))
+    .filter((d) => d !== out && existsSync(join(d, 'spending.jsonl')))
+    .reduce((n, d) => n + new Ledger(join(d, 'spending.jsonl')).total, 0);
+}
 /** Runs a bench command and returns the exit code. */
 export async function bench(args: string[]): Promise<number> {
   try {
@@ -215,16 +226,21 @@ export async function bench(args: string[]): Promise<number> {
         return plan(loadSuite(need()), who(), max);
       case 'run': {
         const suite = loadSuite(need()),
-          out = o.out ?? join(ROOT, 'bench', 'runs', suite.name),
-          r = await runSuite({
-            suite,
-            participants: who(),
-            out,
-            parallel: number(o.parallel, 4, 'parallel', (n) => Number.isInteger(n) && n > 0),
-            maxDollars: max,
-            allowDefaultKey: allow,
-            log: (l) => console.log(l),
-          });
+          out = resolve(o.out ?? join(ROOT, 'bench', 'runs', suite.name)),
+          elsewhere = spentBeside(out);
+        if (elsewhere > 0)
+          console.log(
+            `Other runs in ${dirname(out)} have spent ${elsewhere.toFixed(2)} dollars; ${Math.max(0, max - elsewhere).toFixed(2)} remain.`,
+          );
+        const r = await runSuite({
+          suite,
+          participants: who(),
+          out,
+          parallel: number(o.parallel, 4, 'parallel', (n) => Number.isInteger(n) && n > 0),
+          maxDollars: Math.max(0, max - elsewhere),
+          allowDefaultKey: allow,
+          log: (l) => console.log(l),
+        });
         console.log(`Played ${r.played}, already done ${r.skipped}, spent ${r.spent.toFixed(2)} dollars.`);
         if (r.halted) console.log(`Stopped: ${r.halted}. The same command continues the run.`);
         console.log(`Report: farpoint bench report ${relative(process.cwd(), out) || '.'}`);

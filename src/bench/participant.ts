@@ -4,8 +4,9 @@ import { parse, readJson } from './suite.ts';
 
 const base = { id: z.string().regex(/^[\w.-]+$/), note: z.string().optional() },
   price = z.number('fill in the price from the provider’s current list').nonnegative(),
-  /** Dollars per million tokens. */
-  prices = z.strictObject({ input: price, cachedInput: price, cacheWrite: price, output: price }),
+  rates = { input: price, cachedInput: price, cacheWrite: price, output: price },
+  /** Dollars per million tokens; `long` replaces them for requests whose whole input exceeds `over` tokens. */
+  prices = z.strictObject({ ...rates, long: z.strictObject({ over: z.int().positive(), ...rates }).optional() }),
   /** The most one episode can cost; reserved before it starts. 0 for agents that cost nothing. */
   dollarsPerEpisode = z.number().nonnegative();
 const RESERVED = ['model', 'messages', 'system', 'tools', 'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'stream', 'n'];
@@ -74,8 +75,14 @@ export const redactor = (secrets: Record<string, string | undefined>): ((s: stri
   return (s) => l.reduce((t, [name, v]) => t.replaceAll(v, `[${name}]`), s);
 };
 
-export const cost = (p: Prices, u: Usage): number =>
-  (u.input * p.input + u.cached * p.cachedInput + u.cacheWrite * p.cacheWrite + u.output * p.output) / 1e6;
+const ratesFor = (p: Prices, input: number): Omit<Prices, 'long'> => (p.long && input > p.long.over ? p.long : p);
+/** Cost of one request. */
+export const cost = (all: Prices, u: Usage): number => {
+  const p = ratesFor(all, u.input + u.cached + u.cacheWrite);
+  return (u.input * p.input + u.cached * p.cachedInput + u.cacheWrite * p.cacheWrite + u.output * p.output) / 1e6;
+};
 /** Cost if none of the input were cheap and the reply were as long as allowed. */
-export const worstCost = (p: Prices, w: { input: number; output: number }): number =>
-  (w.input * Math.max(p.input, p.cachedInput, p.cacheWrite) + w.output * p.output) / 1e6;
+export const worstCost = (all: Prices, w: { input: number; output: number }): number => {
+  const p = ratesFor(all, w.input);
+  return (w.input * Math.max(p.input, p.cachedInput, p.cacheWrite) + w.output * p.output) / 1e6;
+};

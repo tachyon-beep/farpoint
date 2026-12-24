@@ -58,6 +58,7 @@ function missionFrom(f: Family, b: Blueprint, l: Limits, level: number): Mission
     directives: b.directives,
     need: l.need,
     massLimit: b.massLimit,
+    grounded: b.grounded,
   };
 }
 /** Flies the reference solution under given limits. */

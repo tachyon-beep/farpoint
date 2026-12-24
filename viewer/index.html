@@ -1,232 +1,1191 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Farpoint mission control</title>
-<link rel="icon" href="data:,">
-<style>
-:root {
-  color-scheme: dark;
-  --bg: #0a0e13; --panel: #10161d; --raise: #18212b; --line: #243140; --text: #dbe4ec; --soft: #93a4b3; --accent: #4fc3f7; --warn: #ffb454; --bad: #ff7b6e; --good: #7fd88f;
-  --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-}
-* { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
-body { display: grid; grid-template: 44px minmax(0, 1fr) auto / 268px minmax(0, 1fr) 292px; background: var(--line); gap: 1px; color: var(--text); font: 13px/1.4 var(--sans); overflow: hidden; }
-header, aside, footer, main { background: var(--panel); min-width: 0; min-height: 0; }
-header { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; padding: 0 14px; white-space: nowrap; }
-.brand { font-weight: 700; letter-spacing: .01em; font-size: 15px; }
-#mission { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--soft); }
-#mission b { color: var(--text); font-weight: 600; }
-.clock { font-family: var(--mono); font-size: 14px; font-variant-numeric: tabular-nums; }
-.clock small, .k { color: var(--soft); font: 11px var(--sans); }
-#net { color: var(--bad); font-weight: 600; }
-aside { display: flex; flex-direction: column; overflow: hidden; }
-section { border-bottom: 1px solid var(--line); padding: 8px 12px; min-height: 0; }
-aside[aria-label=Telemetry] section { flex-shrink: 0; }
-section:last-child { border-bottom: 0; }
-h2 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--soft); display: flex; justify-content: space-between; gap: 8px; }
-h2 span { color: var(--text); font-variant-numeric: tabular-nums; }
-.scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #33465a transparent; }
-ul, ol { list-style: none; margin: 0; padding: 0; }
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Farpoint mission control</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0a0e13;
+        --panel: #10161d;
+        --raise: #18212b;
+        --line: #243140;
+        --text: #dbe4ec;
+        --soft: #93a4b3;
+        --accent: #4fc3f7;
+        --warn: #ffb454;
+        --bad: #ff7b6e;
+        --good: #7fd88f;
+        --sans: ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+        --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: grid;
+        grid-template: 44px minmax(0, 1fr) auto / 268px minmax(0, 1fr) 292px;
+        background: var(--line);
+        gap: 1px;
+        color: var(--text);
+        font: 13px/1.4 var(--sans);
+        overflow: hidden;
+      }
+      header,
+      aside,
+      footer,
+      main {
+        background: var(--panel);
+        min-width: 0;
+        min-height: 0;
+      }
+      header {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 0 14px;
+        white-space: nowrap;
+      }
+      .brand {
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        font-size: 15px;
+      }
+      #mission {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--soft);
+      }
+      #mission b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .clock {
+        font-family: var(--mono);
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      .clock small,
+      .k {
+        color: var(--soft);
+        font: 11px var(--sans);
+      }
+      #net {
+        color: var(--bad);
+        font-weight: 600;
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      section {
+        border-bottom: 1px solid var(--line);
+        padding: 8px 12px;
+        min-height: 0;
+      }
+      aside[aria-label='Telemetry'] section {
+        flex-shrink: 0;
+      }
+      section:last-child {
+        border-bottom: 0;
+      }
+      h2 {
+        margin: 0 0 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--soft);
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      h2 span {
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+      .scroll {
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #33465a transparent;
+      }
+      ul,
+      ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
 
-#objectives-box { flex: 0 1 auto; max-height: 38%; display: flex; flex-direction: column; }
-#objectives li { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; padding: 3px 0; }
-#objectives li.done { color: var(--soft); }
-#objectives .tick { width: 13px; height: 13px; margin-top: 3px; border: 1.5px solid #4a5e72; border-radius: 3px; }
-#objectives .done .tick { border-color: var(--good); background: var(--good) linear-gradient(#0a0e13, #0a0e13) no-repeat 50% 50% / 0 0; position: relative; }
-#objectives .done .tick::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 7px; border: solid #0a0e13; border-width: 0 2px 2px 0; transform: rotate(42deg); }
-#objectives .pts { color: var(--soft); font-variant-numeric: tabular-nums; }
-#vessels-box { flex: 0 1 auto; max-height: 30%; display: flex; flex-direction: column; }
-#vessels button { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; text-align: left; background: none; border: 0; border-left: 2px solid transparent; border-radius: 0; padding: 4px 8px; height: auto; }
-#vessels button:hover { background: var(--raise); }
-#vessels button[aria-pressed=true] { border-left-color: var(--accent); background: #15222d; }
-#vessels .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#vessels .where { color: var(--soft); font-size: 12px; }
-#vessels .debris { opacity: .55; }
-#log-box { flex: 1 1 0; display: flex; flex-direction: column; padding-bottom: 0; min-height: 120px; }
-.tabs { display: flex; gap: 2px; margin-bottom: 6px; }
-.tabs button { flex: 1 1 auto; padding: 0 6px; }
-#log { flex: 1; padding-bottom: 8px; }
-#log li { padding: 4px 0; border-top: 1px solid #1a242e; overflow-wrap: anywhere; }
-#log li:first-child { border-top: 0; }
-#log time { display: block; font: 11px var(--mono); color: var(--soft); }
-#log li.crit { color: var(--warn); }
-#log li.bad { color: var(--bad); }
-#log button.seek { all: unset; cursor: pointer; display: block; width: 100%; }
-#log button.seek:hover, #log button.seek:focus-visible { color: #fff; text-decoration: underline; text-decoration-color: #4a5e72; }
-#log .from { color: var(--accent); font-weight: 600; }
-#log .msg { white-space: pre-wrap; }
-.soft { color: var(--soft); }
-.purse { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 4px; } .purse dd { font-weight: 600; font-size: 14px; }
-.contract .head { display: flex; justify-content: space-between; gap: 8px; } .contract .head span { font-variant-numeric: tabular-nums; }
-.contract .state { color: var(--soft); font-size: 12px; } .contract.active .state { color: var(--accent); } .contract.done .state { color: var(--good); } .contract.failed .state { color: var(--bad); }
-.contract .soft { font-size: 12px; } .contract.done, .contract.failed { opacity: .7; }
-.empty { color: var(--soft); margin: 0; }
+      .badge {
+        background: #4a3a78;
+        color: #e6dcff;
+        border-radius: 4px;
+        padding: 2px 8px;
+        font-weight: 600;
+      }
+      body.watching [data-acts] {
+        display: none !important;
+      }
+      #refused {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 8px;
+        padding: 40px;
+        text-align: center;
+        background: var(--panel);
+        cursor: default;
+      }
+      #refused b {
+        font-size: 16px;
+      }
+      #refused div {
+        max-width: 52ch;
+        color: var(--soft);
+      }
+      #scenario-box {
+        flex: 0 1 auto;
+        max-height: 42%;
+        display: flex;
+        flex-direction: column;
+      }
+      #scenario-title {
+        font-size: 14px;
+        color: var(--text);
+      }
+      #scenario .now {
+        display: block;
+        font-size: 16px;
+        font-variant-numeric: tabular-nums;
+      }
+      .goal {
+        height: 8px;
+        margin: 3px 0 2px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: #223040;
+        position: relative;
+      }
+      .goal b {
+        display: block;
+        height: 100%;
+        background: var(--good);
+      }
+      .goal::after {
+        content: '';
+        position: absolute;
+        left: 60%;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        margin-left: -1px;
+        background: #fff;
+      }
+      .marks {
+        display: grid;
+        grid-template-columns: 60fr 40fr;
+        text-align: right;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      #scenario .soft {
+        font-size: 12px;
+      }
+      #scenario .marks ~ .soft {
+        margin-top: 4px;
+      }
+      #scenario ol {
+        margin-top: 6px;
+      }
+      #scenario li {
+        padding: 4px 0;
+        border-top: 1px solid #1a242e;
+        color: var(--warn);
+        overflow-wrap: anywhere;
+      }
+      #team-box {
+        flex: 0 0 auto;
+      }
+      #team li {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        padding: 2px 0;
+      }
+      #team .soft {
+        font-size: 12px;
+      }
+      #team .state {
+        color: var(--soft);
+      }
+      #team .ready .state {
+        color: var(--good);
+      }
+      #team .waiting .state {
+        color: var(--warn);
+      }
+      #truth-box {
+        background: #1b1830;
+        box-shadow: inset 3px 0 #8f7be0;
+      }
+      #truth-box h2 {
+        color: #c9bbff;
+      }
+      #truth b {
+        display: block;
+        color: var(--bad);
+        font-weight: 600;
+      }
+      #truth .soft {
+        font-size: 12px;
+      }
+      #truth .tilt {
+        color: var(--bad);
+      }
+      #truth th {
+        position: static;
+        background: none;
+        padding: 6px 0 2px 8px;
+      }
+      #truth td {
+        padding: 1px 0 1px 8px;
+        border: 0;
+        font-size: 12px;
+      }
+      #truth th:first-child,
+      #truth td:first-child {
+        padding-left: 0;
+      }
+      #truth .sub td {
+        color: var(--soft);
+      }
+      #truth .sub td:first-child {
+        padding-left: 10px;
+      }
+      #truth tr.off td + td {
+        color: var(--bad);
+        font-weight: 600;
+      }
+      #charts {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 5px 12px;
+      }
+      #charts .cap {
+        display: flex;
+        justify-content: space-between;
+        gap: 4px;
+        font-size: 11px;
+        white-space: nowrap;
+        color: var(--soft);
+      }
+      #charts .cap b {
+        color: var(--text);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .plot {
+        position: relative;
+        height: 32px;
+        margin-right: 30px;
+        background: #0b1117;
+      }
+      .plot svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .plot path {
+        fill: none;
+        stroke-width: 1.25;
+        vector-effect: non-scaling-stroke;
+      }
+      .plot small {
+        position: absolute;
+        left: calc(100% + 4px);
+        font-size: 9px;
+        line-height: 10px;
+        color: var(--soft);
+      }
+      .plot .hi {
+        top: 0;
+      }
+      .plot .lo {
+        bottom: 0;
+      }
+      .plot .cursor {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: #fff;
+      }
+      #instruments-box select {
+        height: 20px;
+        padding: 0 2px;
+        font-size: 11px;
+        color: var(--text);
+      }
+      #instruments-note {
+        margin: 0 0 5px;
+        font-size: 11px;
+        color: var(--soft);
+      }
+      #objectives-box {
+        flex: 0 1 auto;
+        max-height: 38%;
+        display: flex;
+        flex-direction: column;
+      }
+      #objectives li {
+        display: grid;
+        grid-template-columns: 16px 1fr auto;
+        gap: 6px;
+        padding: 3px 0;
+      }
+      #objectives li.done {
+        color: var(--soft);
+      }
+      #objectives .tick {
+        width: 13px;
+        height: 13px;
+        margin-top: 3px;
+        border: 1.5px solid #4a5e72;
+        border-radius: 3px;
+      }
+      #objectives .done .tick {
+        border-color: var(--good);
+        background: var(--good) linear-gradient(#0a0e13, #0a0e13) no-repeat 50% 50% / 0 0;
+        position: relative;
+      }
+      #objectives .done .tick::after {
+        content: '';
+        position: absolute;
+        left: 3px;
+        top: 0;
+        width: 3px;
+        height: 7px;
+        border: solid #0a0e13;
+        border-width: 0 2px 2px 0;
+        transform: rotate(42deg);
+      }
+      #objectives .pts {
+        color: var(--soft);
+        font-variant-numeric: tabular-nums;
+      }
+      #vessels-box {
+        flex: 0 1 auto;
+        max-height: 30%;
+        display: flex;
+        flex-direction: column;
+      }
+      #vessels button {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 0 8px;
+        text-align: left;
+        background: none;
+        border: 0;
+        border-left: 2px solid transparent;
+        border-radius: 0;
+        padding: 4px 8px;
+        height: auto;
+      }
+      #vessels button:hover {
+        background: var(--raise);
+      }
+      #vessels button[aria-pressed='true'] {
+        border-left-color: var(--accent);
+        background: #15222d;
+      }
+      #vessels .name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #vessels .where {
+        color: var(--soft);
+        font-size: 12px;
+      }
+      #vessels .debris {
+        opacity: 0.55;
+      }
+      #log-box {
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        padding-bottom: 0;
+        min-height: 120px;
+      }
+      .tabs {
+        display: flex;
+        gap: 2px;
+        margin-bottom: 6px;
+      }
+      .tabs button {
+        flex: 1 1 auto;
+        padding: 0 6px;
+      }
+      #log {
+        flex: 1;
+        padding-bottom: 8px;
+      }
+      #log li {
+        padding: 4px 0;
+        border-top: 1px solid #1a242e;
+        overflow-wrap: anywhere;
+      }
+      #log li:first-child {
+        border-top: 0;
+      }
+      time {
+        display: block;
+        font: 11px var(--mono);
+        color: var(--soft);
+      }
+      #log li.crit {
+        color: var(--warn);
+      }
+      #log li.bad {
+        color: var(--bad);
+      }
+      button.seek {
+        all: unset;
+        cursor: pointer;
+        display: block;
+        width: 100%;
+      }
+      button.seek:hover:not(:disabled),
+      button.seek:focus-visible {
+        background: none;
+        color: #fff;
+        text-decoration: underline;
+        text-decoration-color: #4a5e72;
+      }
+      #log .from {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      #log .msg {
+        white-space: pre-wrap;
+      }
+      .soft {
+        color: var(--soft);
+      }
+      .purse {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin: 0 0 4px;
+      }
+      .purse dd {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .contract .head {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .contract .head span {
+        font-variant-numeric: tabular-nums;
+      }
+      .contract .state {
+        color: var(--soft);
+        font-size: 12px;
+      }
+      .contract.active .state {
+        color: var(--accent);
+      }
+      .contract.done .state {
+        color: var(--good);
+      }
+      .contract.failed .state {
+        color: var(--bad);
+      }
+      .contract .soft {
+        font-size: 12px;
+      }
+      .contract.done,
+      .contract.failed {
+        opacity: 0.7;
+      }
+      .empty {
+        color: var(--soft);
+        margin: 0;
+      }
 
-main { display: grid; grid-template: 36px minmax(0, 1fr) / minmax(0, 1fr); background: var(--line); gap: 1px; }
-.viewbar { background: var(--panel); display: flex; align-items: center; gap: 10px; padding: 0 10px; }
-#env { flex: none; display: flex; gap: 14px; font-size: 12px; white-space: nowrap; color: var(--soft); }
-#env .off { color: var(--bad); font-weight: 600; } .warn, #env .warn { color: var(--warn); }
-.viewbar .hint { min-width: 0; margin-left: auto; color: var(--soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#stage { position: relative; background: #000; overflow: hidden; touch-action: none; cursor: grab; }
-#stage:active { cursor: grabbing; }
-#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#overlay { pointer-events: none; }
-#stage.pick { cursor: pointer; }
-#notice { position: absolute; left: 0; right: 0; padding: 0 60px; bottom: 14%; text-align: center; pointer-events: none; text-shadow: 0 1px 4px #000; }
-#notice button { pointer-events: auto; margin-top: 8px; }
-#toasts { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
-.toast { pointer-events: auto; max-width: 560px; background: #1b242e; border: 1px solid #3a4c5e; border-radius: 6px; padding: 8px 12px; cursor: pointer; overflow-wrap: anywhere; max-height: 130px; overflow: auto; }
-.toast.err { border-color: #8d3f38; background: #2a1817; color: #ffd0ca; }
+      main {
+        display: grid;
+        grid-template: 36px minmax(0, 1fr) / minmax(0, 1fr);
+        background: var(--line);
+        gap: 1px;
+      }
+      .viewbar {
+        background: var(--panel);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 10px;
+      }
+      #env {
+        flex: none;
+        display: flex;
+        gap: 14px;
+        font-size: 12px;
+        white-space: nowrap;
+        color: var(--soft);
+      }
+      #env .off {
+        color: var(--bad);
+        font-weight: 600;
+      }
+      .warn,
+      #env .warn {
+        color: var(--warn);
+      }
+      .viewbar .hint {
+        min-width: 0;
+        margin-left: auto;
+        color: var(--soft);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #stage {
+        position: relative;
+        background: #000;
+        overflow: hidden;
+        touch-action: none;
+        cursor: grab;
+      }
+      #stage:active {
+        cursor: grabbing;
+      }
+      #stage canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #overlay {
+        pointer-events: none;
+      }
+      #stage.pick {
+        cursor: pointer;
+      }
+      #notice {
+        position: absolute;
+        left: 0;
+        right: 0;
+        padding: 0 60px;
+        bottom: 14%;
+        text-align: center;
+        pointer-events: none;
+        text-shadow: 0 1px 4px #000;
+      }
+      #notice button {
+        pointer-events: auto;
+        margin-top: 8px;
+      }
+      #toasts {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        pointer-events: none;
+      }
+      .toast {
+        pointer-events: auto;
+        max-width: 560px;
+        background: #1b242e;
+        border: 1px solid #3a4c5e;
+        border-radius: 6px;
+        padding: 8px 12px;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+        max-height: 130px;
+        overflow: auto;
+      }
+      .toast.err {
+        border-color: #8d3f38;
+        background: #2a1817;
+        color: #ffd0ca;
+      }
 
-#telemetry { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 0; }
-#telemetry div, #status div { min-width: 0; }
-dt { color: var(--soft); font-size: 11px; line-height: 1.2; }
-dd { margin: 0; font-variant-numeric: tabular-nums; }
-#telemetry dd { font-size: 14px; font-weight: 600; white-space: nowrap; line-height: 1.25; }
-#telemetry dd small { font-weight: 400; font-size: 11px; color: var(--soft); margin-left: 5px; }
-#telemetry dd.alert { color: var(--bad); }
-#status { display: grid; grid-template-columns: 76px 1fr; gap: 1px 8px; margin: 0; font-size: 12px; }
-#status dt { font-size: 12px; line-height: inherit; } #status dd { overflow-wrap: anywhere; }
-[hidden] { display: none !important; }
-#status .off { color: var(--bad); } #status small { color: var(--soft); margin-left: 6px; } #status .off small, #status .warn small { color: inherit; }
-#status .on { color: var(--good); }
-#stages li { display: grid; grid-template-columns: 38px 1fr; padding: 1px 0; color: var(--soft); }
-#stages li:first-child { color: var(--text); }
-#stages { max-height: 76px; font-size: 12px; }
-#resources { display: grid; gap: 3px; }
-.bar { display: grid; grid-template-columns: 76px 1fr 92px; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.bar i { display: block; height: 7px; background: #223040; border-radius: 2px; overflow: hidden; }
-.bar i b { display: block; height: 100%; background: var(--c, var(--accent)); }
-#resources.stale { opacity: .5; }
-h2 small { font-weight: 400; }
-.bar span:last-child { text-align: right; color: var(--soft); }
+      #telemetry {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px 12px;
+        margin: 0;
+      }
+      #telemetry div,
+      #status div {
+        min-width: 0;
+      }
+      dt {
+        color: var(--soft);
+        font-size: 11px;
+        line-height: 1.2;
+      }
+      dd {
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      #telemetry dd {
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+        line-height: 1.25;
+      }
+      #telemetry dd small {
+        font-weight: 400;
+        font-size: 11px;
+        color: var(--soft);
+        margin-left: 5px;
+      }
+      #telemetry dd.alert {
+        color: var(--bad);
+      }
+      #status {
+        display: grid;
+        grid-template-columns: 76px 1fr;
+        gap: 1px 8px;
+        margin: 0;
+        font-size: 12px;
+      }
+      #status dt {
+        font-size: 12px;
+        line-height: inherit;
+      }
+      #status dd {
+        overflow-wrap: anywhere;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #status .off {
+        color: var(--bad);
+      }
+      #status small {
+        color: var(--soft);
+        margin-left: 6px;
+      }
+      #status .off small,
+      #status .warn small {
+        color: inherit;
+      }
+      #status .on {
+        color: var(--good);
+      }
+      #stages li {
+        display: grid;
+        grid-template-columns: 38px 1fr;
+        padding: 1px 0;
+        color: var(--soft);
+      }
+      #stages li:first-child {
+        color: var(--text);
+      }
+      #stages {
+        max-height: 76px;
+        font-size: 12px;
+      }
+      #resources {
+        display: grid;
+        gap: 3px;
+      }
+      .bar {
+        display: grid;
+        grid-template-columns: 76px 1fr 92px;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .bar i {
+        display: block;
+        height: 7px;
+        background: #223040;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .bar i b {
+        display: block;
+        height: 100%;
+        background: var(--c, var(--accent));
+      }
+      #resources.stale {
+        opacity: 0.5;
+      }
+      h2 small {
+        font-weight: 400;
+      }
+      .bar span:last-child {
+        text-align: right;
+        color: var(--soft);
+      }
 
-footer { grid-column: 1 / -1; display: grid; gap: 8px; padding: 8px 12px 10px; }
-.row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.group { display: flex; align-items: center; gap: 6px; }
-.sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
-.track { position: relative; flex: 1; min-width: 80px; height: 26px; display: flex; align-items: center; }
-#scrub { width: 100%; margin: 0; position: relative; z-index: 1; background: none; }
-#ticks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-button, select, input { font: inherit; color: inherit; }
-button, select, input[type=number] { background: var(--raise); border: 1px solid #2f4052; border-radius: 4px; height: 26px; padding: 0 9px; white-space: nowrap; }
-button { cursor: pointer; } button:hover:not(:disabled) { background: #213040; border-color: #42586e; }
-button:disabled, select:disabled, input:disabled { opacity: .4; cursor: default; }
-button[aria-pressed=true], button[aria-pressed=true]:hover:not(:disabled) { background: #17405a; border-color: var(--accent); color: #fff; }
-button.primary { background: #14618a; border-color: #2a8bbb; color: #fff; font-weight: 600; } button.primary:hover:not(:disabled) { background: #1a76a6; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-input[type=number] { width: 66px; padding: 0 4px 0 7px; font-variant-numeric: tabular-nums; }
-input[type=range] { accent-color: var(--accent); }
-.seg { display: flex; } .seg button { border-radius: 0; margin-left: -1px; padding: 0 8px; } .seg button:first-child { border-radius: 4px 0 0 4px; margin: 0; } .seg button:last-child { border-radius: 0 4px 4px 0; } .seg button[aria-pressed=true] { position: relative; }
-#throttle { width: 96px; }
-#throttle-val { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
-#shown { width: 126px; font: 12px var(--mono); }
-label { display: inline-flex; align-items: center; gap: 5px; color: var(--soft); white-space: nowrap; }
-label input, label select { color: var(--text); }
+      footer {
+        grid-column: 1 / -1;
+        display: grid;
+        gap: 8px;
+        padding: 8px 12px 10px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .sep {
+        width: 1px;
+        align-self: stretch;
+        background: var(--line);
+        margin: 0 4px;
+      }
+      .track {
+        position: relative;
+        flex: 1;
+        min-width: 80px;
+        height: 26px;
+        display: flex;
+        align-items: center;
+      }
+      #scrub {
+        width: 100%;
+        margin: 0;
+        position: relative;
+        z-index: 1;
+        background: none;
+      }
+      #ticks {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select,
+      input[type='number'] {
+        background: var(--raise);
+        border: 1px solid #2f4052;
+        border-radius: 4px;
+        height: 26px;
+        padding: 0 9px;
+        white-space: nowrap;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: #213040;
+        border-color: #42586e;
+      }
+      button:disabled,
+      select:disabled,
+      input:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      button[aria-pressed='true'],
+      button[aria-pressed='true']:hover:not(:disabled) {
+        background: #17405a;
+        border-color: var(--accent);
+        color: #fff;
+      }
+      button.primary {
+        background: #14618a;
+        border-color: #2a8bbb;
+        color: #fff;
+        font-weight: 600;
+      }
+      button.primary:hover:not(:disabled) {
+        background: #1a76a6;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      input[type='number'] {
+        width: 66px;
+        padding: 0 4px 0 7px;
+        font-variant-numeric: tabular-nums;
+      }
+      input[type='range'] {
+        accent-color: var(--accent);
+      }
+      .seg {
+        display: flex;
+      }
+      .seg button {
+        border-radius: 0;
+        margin-left: -1px;
+        padding: 0 8px;
+      }
+      .seg button:first-child {
+        border-radius: 4px 0 0 4px;
+        margin: 0;
+      }
+      .seg button:last-child {
+        border-radius: 0 4px 4px 0;
+      }
+      .seg button[aria-pressed='true'] {
+        position: relative;
+      }
+      #throttle {
+        width: 96px;
+      }
+      #throttle-val {
+        width: 36px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      #shown {
+        width: 126px;
+        font: 12px var(--mono);
+      }
+      label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--soft);
+        white-space: nowrap;
+      }
+      label input,
+      label select {
+        color: var(--text);
+      }
 
-dialog { background: var(--panel); color: var(--text); border: 1px solid #33465a; border-radius: 8px; padding: 0; width: min(860px, 92vw); max-height: 84vh; }
-dialog[open] { display: flex; flex-direction: column; }
-dialog::backdrop { background: rgba(3, 6, 9, .66); }
-.dlg-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.dlg-head h1 { font-size: 16px; margin: 0; flex: 1; }
-.dlg-body { overflow: auto; padding: 4px 16px 12px; }
-table { border-collapse: collapse; width: 100%; }
-th { text-align: left; font-size: 11px; font-weight: 500; color: var(--soft); position: sticky; top: -4px; background: var(--panel); padding: 8px 8px 6px 0; }
-td { border-top: 1px solid var(--line); padding: 7px 12px 7px 0; vertical-align: top; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-td .desc { color: var(--soft); }
-kbd { font: 11px var(--mono); background: var(--raise); border: 1px solid #2f4052; border-radius: 3px; padding: 1px 5px; }
-.keys { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 7px 14px; padding: 10px 0; }
-@media (max-width: 1500px) { .wide { display: none; } }
-</style>
-</head>
-<body>
-<header>
-  <span class="brand">Farpoint</span>
-  <span id="mission"></span>
-  <span id="net" role="status" hidden>No connection to the server</span>
-  <span class="clock"><small>UT</small> <span id="ut">–</span></span>
-  <span class="clock"><small>MET</small> <span id="met">–</span></span>
-  <button id="open-missions">Missions</button>
-  <button id="open-designs" class="primary">Launch</button>
-  <button id="open-keys" aria-label="Keyboard shortcuts">Keys</button>
-</header>
+      dialog {
+        background: var(--panel);
+        color: var(--text);
+        border: 1px solid #33465a;
+        border-radius: 8px;
+        padding: 0;
+        width: min(860px, 92vw);
+        max-height: 84vh;
+      }
+      dialog[open] {
+        display: flex;
+        flex-direction: column;
+      }
+      dialog::backdrop {
+        background: rgba(3, 6, 9, 0.66);
+      }
+      .dlg-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .dlg-head h1 {
+        font-size: 16px;
+        margin: 0;
+        flex: 1;
+      }
+      .dlg-body {
+        overflow: auto;
+        padding: 4px 16px 12px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th {
+        text-align: left;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--soft);
+        position: sticky;
+        top: -4px;
+        background: var(--panel);
+        padding: 8px 8px 6px 0;
+      }
+      td {
+        border-top: 1px solid var(--line);
+        padding: 7px 12px 7px 0;
+        vertical-align: top;
+      }
+      td.num,
+      th.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .desc {
+        color: var(--soft);
+      }
+      h2.part {
+        margin: 16px 0 2px;
+        font-size: 14px;
+        color: var(--text);
+        align-items: center;
+      }
+      h2.part label {
+        font-size: 13px;
+        font-weight: 400;
+      }
+      .problem {
+        margin: 10px 0;
+        padding: 8px 12px;
+        border: 1px solid #8d3f38;
+        border-radius: 6px;
+        background: #2a1817;
+        color: #ffd0ca;
+        overflow-wrap: anywhere;
+      }
+      kbd {
+        font: 11px var(--mono);
+        background: var(--raise);
+        border: 1px solid #2f4052;
+        border-radius: 3px;
+        padding: 1px 5px;
+      }
+      .keys {
+        display: grid;
+        grid-template-columns: auto 1fr auto 1fr;
+        gap: 7px 14px;
+        padding: 10px 0;
+      }
+      @media (max-width: 1500px) {
+        .wide {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="brand">Farpoint</span>
+      <span id="referee" class="badge" title="Sees everything, may not act" hidden>Referee</span>
+      <span id="mission"></span>
+      <span id="net" role="status" hidden>No connection to the server</span>
+      <span class="clock"><small>UT</small> <span id="ut">–</span></span>
+      <span class="clock"><small>MET</small> <span id="met">–</span></span>
+      <button id="open-missions" data-acts>Missions</button>
+      <button id="open-designs" class="primary" data-acts>Launch</button>
+      <button id="open-keys" aria-label="Keyboard shortcuts">Keys</button>
+    </header>
 
-<aside aria-label="Mission">
-  <section id="objectives-box"><h2>Objectives <span id="score"></span></h2><ul id="objectives" class="scroll"></ul></section>
-  <section id="vessels-box"><h2>Vessels <span id="vessel-count"></span></h2><div id="vessels" class="scroll"></div></section>
-  <section id="log-box">
-    <div class="tabs seg"><button id="tab-events" aria-pressed="true">Events</button><button id="tab-messages" aria-pressed="false">Agent messages</button><button id="tab-campaign" aria-pressed="false" hidden>Campaign</button></div>
-    <ol id="log" class="scroll"></ol>
-  </section>
-</aside>
+    <aside aria-label="Mission">
+      <section id="scenario-box" hidden>
+        <h2><b id="scenario-title"></b> <span id="scenario-score"></span></h2>
+        <div id="scenario" class="scroll"></div>
+      </section>
+      <section id="team-box" hidden>
+        <h2>Team <span id="team-ready"></span></h2>
+        <ul id="team"></ul>
+      </section>
+      <section id="objectives-box">
+        <h2><b id="objectives-title">Objectives</b> <span id="score"></span></h2>
+        <ul id="objectives" class="scroll"></ul>
+      </section>
+      <section id="vessels-box">
+        <h2>Vessels <span id="vessel-count"></span></h2>
+        <div id="vessels" class="scroll"></div>
+      </section>
+      <section id="log-box">
+        <div class="tabs seg">
+          <button id="tab-events" aria-pressed="true">Events</button><button id="tab-messages" aria-pressed="false">Agent messages</button
+          ><button id="tab-campaign" aria-pressed="false" hidden>Campaign</button>
+        </div>
+        <ol id="log" class="scroll"></ol>
+      </section>
+    </aside>
 
-<main>
-  <div class="viewbar">
-    <div class="seg"><button id="view-flight" aria-pressed="true">Flight</button><button id="view-map" aria-pressed="false">Map</button></div>
-    <label>Focus <select id="focus"></select></label>
-    <span id="env" role="status" hidden></span>
-    <span class="hint" id="hint"></span>
-  </div>
-  <div id="stage">
-    <canvas id="scene"></canvas><canvas id="overlay"></canvas>
-    <div id="notice" hidden><div id="notice-text"></div><button id="notice-launch" class="primary">Choose a design to launch</button></div>
-    <div id="toasts" role="status" aria-live="polite"></div>
-  </div>
-</main>
+    <main>
+      <div class="viewbar">
+        <div class="seg">
+          <button id="view-flight" aria-pressed="true">Flight</button><button id="view-map" aria-pressed="false">Map</button>
+        </div>
+        <label
+          >Focus
+          <select id="focus"></select
+        ></label>
+        <span id="env" role="status" hidden></span>
+        <span class="hint" id="hint"></span>
+      </div>
+      <div id="stage">
+        <canvas id="scene"></canvas><canvas id="overlay"></canvas>
+        <div id="notice" hidden>
+          <div id="notice-text"></div>
+          <button id="notice-launch" class="primary" data-acts>Choose a design to launch</button>
+        </div>
+        <div id="toasts" role="status" aria-live="polite"></div>
+        <div id="refused" role="alert" hidden>
+          <b>The server does not let this viewer in</b>
+          <div id="refused-text"></div>
+        </div>
+      </div>
+    </main>
 
-<aside aria-label="Telemetry" class="scroll">
-  <section><h2><b id="v-name"></b> <span id="v-where"></span></h2><dl id="telemetry"></dl></section>
-  <section><dl id="status"></dl></section>
-  <section id="stages-box"><h2>Stages <span id="stage-count"></span></h2><ol id="stages" class="scroll"></ol></section>
-  <section><h2>Resources <small id="stale"></small></h2><div id="resources"></div></section>
-</aside>
+    <aside aria-label="Telemetry" class="scroll">
+      <section>
+        <h2><b id="v-name"></b> <span id="v-where"></span></h2>
+        <dl id="telemetry"></dl>
+      </section>
+      <section><dl id="status"></dl></section>
+      <section id="truth-box" hidden>
+        <h2>True state <small id="truth-note"></small></h2>
+        <div id="truth"></div>
+      </section>
+      <section id="instruments-box" hidden>
+        <h2>
+          Instruments
+          <select id="span" aria-label="Time covered by the charts">
+            <option value="">All records</option>
+            <option value="600">10 minutes</option>
+            <option value="3600">1 hour</option>
+            <option value="21600">6 hours</option>
+          </select>
+        </h2>
+        <p id="instruments-note"></p>
+        <div id="charts"></div>
+      </section>
+      <section id="stages-box">
+        <h2>Stages <span id="stage-count"></span></h2>
+        <ol id="stages" class="scroll"></ol>
+      </section>
+      <section>
+        <h2>Resources <small id="stale"></small></h2>
+        <div id="resources"></div>
+      </section>
+    </aside>
 
-<footer>
-  <div class="row" role="group" aria-label="Playback">
-    <button id="play" style="width:64px">Pause</button>
-    <span id="shown"></span>
-    <div class="track"><canvas id="ticks"></canvas><input id="scrub" type="range" min="0" max="10000" value="10000" aria-label="Recorded timeline"></div>
-    <label>Replay <select id="speed"><option value="0">Auto</option><option value="1">1x</option><option value="5">5x</option><option value="50">50x</option><option value="1000">1,000x</option><option value="10000">10,000x</option><option value="100000">100,000x</option></select></label>
-    <button id="live" aria-pressed="true">Live</button>
-  </div>
-  <div class="row">
-    <div class="group" role="group" aria-label="Time">
-      <button id="run" style="width:78px">Run time</button>
-      <div class="seg" id="warps"></div>
-      <input id="adv" type="number" min="0.1" step="any" value="60" aria-label="Seconds to advance"><button id="advance">Advance s</button>
-    </div>
-    <div class="sep"></div>
-    <div class="group" role="group" aria-label="Flight controls" id="controls" style="flex:1">
-      <label for="throttle">Throttle</label><input id="throttle" type="range" min="0" max="100" value="0"><span id="throttle-val">0%</span>
-      <label><span class="wide">Attitude</span><select id="attitude" aria-label="Attitude mode"></select></label>
-      <label>Pitch <input id="pitch" type="number" min="-90" max="90" step="1"></label>
-      <label>Heading <input id="heading" type="number" min="0" max="360" step="1"></label>
-      <label><input id="rcs" type="checkbox">RCS</label>
-      <button id="fire" class="primary" style="margin-left:auto">Stage</button>
-    </div>
-  </div>
-</footer>
+    <footer>
+      <div class="row" role="group" aria-label="Playback">
+        <button id="play" style="width: 64px">Pause</button>
+        <span id="shown"></span>
+        <div class="track">
+          <canvas id="ticks"></canvas><input id="scrub" type="range" min="0" max="10000" value="10000" aria-label="Recorded timeline" />
+        </div>
+        <label
+          >Replay
+          <select id="speed">
+            <option value="0">Auto</option>
+            <option value="1">1x</option>
+            <option value="5">5x</option>
+            <option value="50">50x</option>
+            <option value="1000">1,000x</option>
+            <option value="10000">10,000x</option>
+            <option value="100000">100,000x</option>
+          </select></label
+        >
+        <button id="live" aria-pressed="true">Live</button>
+      </div>
+      <div class="row" data-acts>
+        <div class="group" role="group" aria-label="Time">
+          <button id="run" style="width: 78px">Run time</button>
+          <div class="seg" id="warps"></div>
+          <input id="adv" type="number" min="0.1" step="any" value="60" aria-label="Seconds to advance" /><button id="advance">
+            Advance s
+          </button>
+        </div>
+        <div class="sep"></div>
+        <div class="group" role="group" aria-label="Flight controls" id="controls" style="flex: 1">
+          <label for="throttle">Throttle</label><input id="throttle" type="range" min="0" max="100" value="0" /><span id="throttle-val"
+            >0%</span
+          >
+          <label
+            ><span class="wide">Attitude</span
+            ><select id="attitude" aria-label="Attitude mode"></select
+          ></label>
+          <label>Pitch <input id="pitch" type="number" min="-90" max="90" step="1" /></label>
+          <label>Heading <input id="heading" type="number" min="0" max="360" step="1" /></label>
+          <label><input id="rcs" type="checkbox" />RCS</label>
+          <button id="fire" class="primary" style="margin-left: auto">Stage</button>
+        </div>
+      </div>
+    </footer>
 
-<dialog id="designs"><div class="dlg-head"><h1>Launch a vessel</h1><button data-close>Close</button></div><div class="dlg-body" id="designs-body"></div></dialog>
-<dialog id="missions"><div class="dlg-head"><h1>Start a mission</h1>
-  <label>Assist <select id="assist"><option value="manual">Manual</option><option value="standard" selected>Standard</option><option value="full">Full</option></select></label>
-  <label>Realism <select id="realism"><option value="classic" selected>Classic</option><option value="realistic">Realistic</option></select></label>
-  <label>Seed <input id="seed" type="number" min="0" step="1" value="1"></label><button data-close>Close</button></div><div class="dlg-body" id="missions-body"></div></dialog>
-<dialog id="keys" style="width:620px"><div class="dlg-head"><h1>Keyboard shortcuts</h1><button data-close>Close</button></div><div class="dlg-body keys">
-  <kbd>Z</kbd><span>Full throttle</span><kbd>X</kbd><span>Cut throttle</span>
-  <kbd>Shift</kbd><span>Throttle up (also <kbd>=</kbd>)</span><kbd>Ctrl</kbd><span>Throttle down (also <kbd>-</kbd>)</span>
-  <kbd>W</kbd><span>Pitch down 5°</span><kbd>S</kbd><span>Pitch up 5°</span>
-  <kbd>A</kbd><span>Heading left 5°</span><kbd>D</kbd><span>Heading right 5°</span>
-  <kbd>Space</kbd><span>Fire next stage</span><kbd>R</kbd><span>Toggle RCS</span>
-  <kbd>T</kbd><span>Run or stop time</span><kbd>, .</kbd><span>Slower or faster warp</span>
-  <kbd>M</kbd><span>Map or flight view</span><kbd>P</kbd><span>Pause or resume playback</span>
-  <kbd>V</kbd><span>Next vessel</span><kbd>B</kbd><span>Next body on the map</span>
-  <kbd>F</kbd><span>Focus the selected vessel</span><kbd>L</kbd><span>Return to live</span>
-</div></dialog>
-<script type="module" src="/dist/main.js"></script>
-</body>
+    <dialog id="designs">
+      <div class="dlg-head">
+        <h1>Launch a vessel</h1>
+        <button data-close>Close</button>
+      </div>
+      <div class="dlg-body" id="designs-body"></div>
+    </dialog>
+    <dialog id="missions">
+      <div class="dlg-head">
+        <h1>Start a mission</h1>
+        <label
+          >Assist
+          <select id="assist">
+            <option value="manual">Manual</option>
+            <option value="standard" selected>Standard</option>
+            <option value="full">Full</option>
+          </select></label
+        >
+        <label
+          >Realism
+          <select id="realism">
+            <option value="classic" selected>Classic</option>
+            <option value="realistic">Realistic</option>
+            <option value="expert">Expert</option>
+          </select></label
+        >
+        <label
+          >World
+          <select id="world">
+            <option value="standard" selected>Standard</option>
+            <option value="shifted">Shifted</option>
+          </select></label
+        >
+        <label>Seed <input id="seed" type="number" min="0" step="1" value="1" /></label><button data-close>Close</button>
+      </div>
+      <div class="dlg-body" id="missions-body"></div>
+    </dialog>
+    <dialog id="keys" style="width: 620px">
+      <div class="dlg-head">
+        <h1>Keyboard shortcuts</h1>
+        <button data-close>Close</button>
+      </div>
+      <div class="dlg-body keys">
+        <kbd data-acts>Z</kbd><span data-acts>Full throttle</span><kbd data-acts>X</kbd><span data-acts>Cut throttle</span>
+        <kbd data-acts>Shift</kbd><span data-acts>Throttle up (also <kbd>=</kbd>)</span><kbd data-acts>Ctrl</kbd
+        ><span data-acts>Throttle down (also <kbd>-</kbd>)</span> <kbd data-acts>W</kbd><span data-acts>Pitch down 5°</span
+        ><kbd data-acts>S</kbd><span data-acts>Pitch up 5°</span> <kbd data-acts>A</kbd><span data-acts>Heading left 5°</span
+        ><kbd data-acts>D</kbd><span data-acts>Heading right 5°</span> <kbd data-acts>Space</kbd><span data-acts>Fire next stage</span
+        ><kbd data-acts>R</kbd><span data-acts>Toggle RCS</span> <kbd data-acts>T</kbd><span data-acts>Run or stop time</span
+        ><kbd data-acts>, .</kbd><span data-acts>Slower or faster warp</span> <kbd>M</kbd><span>Map or flight view</span><kbd>P</kbd
+        ><span>Pause or resume playback</span> <kbd>V</kbd><span>Next vessel</span><kbd>B</kbd><span>Next body on the map</span> <kbd>F</kbd
+        ><span>Focus the selected vessel</span><kbd>L</kbd><span>Return to live</span>
+      </div>
+    </dialog>
+    <script type="module" src="/dist/main.js"></script>
+  </body>
 </html>

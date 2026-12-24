@@ -2,8 +2,8 @@ import { type V3, type Quat, add, clamp, dot, len, madd, norm, qaxis, qmul, qnor
 import { type Body, type System, bodyAbs, rotAngle, toFixed, toInertial } from '../src/core/bodies.ts';
 import { kepler, lambert, orbitInfo, type Conic } from '../src/core/orbit.ts';
 import type { Frame } from '../src/core/sim.ts';
-import type { StateView, VesselView } from '../src/server/contract.ts';
-import { getFrames, getState, getSystem } from './api.ts';
+import type { StateView, TruthView, VesselView } from '../src/server/contract.ts';
+import { getFrames, getState, getSystem, Refused } from './api.ts';
 
 export interface Pose {
   id: string;
@@ -19,6 +19,7 @@ interface Snap {
   ut: number;
   seen: number;
   view: VesselView;
+  /** The true state behind the same report; only for a referee. */ truth?: TruthView;
 }
 type FrameVessel = Frame['v'][number];
 /** How to move between two frames. `ea`, `eb` are the conic's misses at the ends, blended out along the way. */
@@ -58,6 +59,7 @@ export class Store {
   sys: System | null = null;
   state: StateView | null = null;
   online = false;
+  /** Why the server refuses this viewer, if it does. */ refused: string | null = null;
   /** False while a new session is loading and the views still hold the old system. */
   ready = false;
   frames: Frame[] = [];
@@ -102,9 +104,11 @@ export class Store {
           await this.pullFrames(st.frameEnd);
         }
         this.online = true;
+        this.refused = null;
       } while (this.again);
-    } catch {
+    } catch (e) {
       this.online = false;
+      this.refused = e instanceof Refused ? e.message : null;
     } finally {
       this.busy = false;
     }
@@ -129,11 +133,12 @@ export class Store {
     for (const v of st.vessels) {
       let l = this.snaps.get(v.id);
       if (!l) this.snaps.set(v.id, (l = []));
-      const last = l[l.length - 1];
-      if (last && last.ut === st.ut) last.view = v;
+      const last = l[l.length - 1],
+        truth = st.referee?.find((x) => x.vessel === v.id);
+      if (last && last.ut === st.ut) Object.assign(last, { view: v, truth });
       else {
         if (last && partKey(last.view) !== partKey(v)) this.split(l, last, v, st.ut);
-        l.push({ ut: st.ut, seen: st.ut, view: v });
+        l.push({ ut: st.ut, seen: st.ut, view: v, truth });
       }
       if (l.length > MAX_SNAPS) l.splice(1, MAX_SNAPS / 3);
       if (!v.ground) {
@@ -164,7 +169,7 @@ export class Store {
     let cur = from.view,
       hit = 0;
     const push = (ut: number): void => {
-      l.push({ ut, seen: from.seen, view: cur });
+      l.push({ ut, seen: from.seen, view: cur, truth: from.truth });
       hit = ut;
     };
     for (const e of this.events) {
@@ -206,6 +211,7 @@ export class Store {
           ut: e.ut,
           seen: from.seen,
           view: { ...to, telemetry: cur.telemetry, resources: cur.resources, situation: cur.situation, throttle: cur.throttle },
+          truth: from.truth,
         });
         return;
       }

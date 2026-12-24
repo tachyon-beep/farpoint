@@ -2,7 +2,7 @@ import type { Design } from '../core/design.ts';
 import type { Sim } from '../core/sim.ts';
 import { BASE } from '../eval/pilot.ts';
 import { placeInOrbit } from '../missions/setup.ts';
-import type { Context, Family } from './types.ts';
+import { type Context, type Family, firstReturns } from './types.ts';
 
 const NAMES = ['Nova', 'Oslo', 'Pia', 'Quin', 'Rafi', 'Suri', 'Tove', 'Udo', 'Vera', 'Wim', 'Xenia'];
 interface Capsule {
@@ -86,8 +86,7 @@ export const castaways: Family = {
       measure: {
         label: 'people brought home, each weighted by health (1 = unharmed, about 0.5 = starved to the limit)',
         unit: 'people',
-        value: (s) =>
-          s.u.recoveries.reduce((n, r) => n + Object.entries(r.health).reduce((k, [who, h]) => k + (NAMES.includes(who) ? h : 0), 0), 0),
+        value: (s) => firstReturns(s.u).reduce((n, r) => n + (NAMES.includes(r.name) ? r.health : 0), 0),
       },
       bound: () => total,
       directives: [

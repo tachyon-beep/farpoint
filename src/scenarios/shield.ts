@@ -1,19 +1,26 @@
 import { BASE } from '../eval/pilot.ts';
 import { conicOf } from '../core/planner.ts';
-import { nextEvent } from '../core/predict.ts';
+import { nextEvent, predict } from '../core/predict.ts';
 import type { Sim } from '../core/sim.ts';
 import { orbitOf } from '../core/telemetry.ts';
 import { placeInOrbit } from '../missions/setup.ts';
 import type { Family } from './types.ts';
 
 const AIR = 70e3;
+/** Value for an asteroid thrown clear of Tellus altogether, km. */
+const CLEAR = 1e5;
 /** Height of the asteroid's closest approach above the air, km. */
 const clearance = (s: Sim): number => {
   const v = s.u.vessels.find((x) => x.parts.some((p) => p.def === 'rock'));
   if (!v || 'rock_hit:tellus' in s.u.flags) return 0;
-  // Thrown clear of Tellus altogether.
-  if (v.body !== 'tellus') return 1e5;
-  return Math.max(0, (orbitOf(s.u, v).pe - s.u.sys.bodies.tellus.radius - AIR) / 1000);
+  const { sys } = s.u,
+    above = (pe: number): number => Math.max(0, (pe - sys.bodies.tellus.radius - AIR) / 1000);
+  if (v.body !== 'tellus') {
+    // While passing a moon, what counts is the orbit of Tellus that follows.
+    const next = predict(sys, conicOf(s.u, v), []).find((p) => p.conic.body === 'tellus');
+    return next ? above(next.o.pe) : v.body === sys.star ? CLEAR : 0;
+  }
+  return above(orbitOf(s.u, v).pe);
 };
 
 /** An asteroid of unknown mass to be pushed as far aside as possible. */

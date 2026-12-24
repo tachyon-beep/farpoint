@@ -42,6 +42,7 @@ export const convoy: Family = {
     const site = (s: Sim): { lat: number; lon: number } => sites[s.u.mission.issued?.some((x) => x.id === 'base-moved') ? 1 : 0];
     return {
       crewed: false,
+      grounded: true,
       brief: `${n} uncrewed freighters (${ids.join(', ')}) are falling past Luma and will reach periapsis within minutes of each other. Each carries ${CARGO} kg of supplies for a base. Land as much of it as you can upright and close to the landing area given in the briefing data (site_latitude, site_longitude). Cargo on the spot counts in full, falling to nothing at ${REACH / 1000} km. No launches are possible, and a freighter that is not captured at periapsis is lost.`,
       hints: [
         'All vessels move whenever time advances: prepare every ship before the first periapsis.',

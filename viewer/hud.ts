@@ -1,7 +1,7 @@
 import { type V3, add, clamp, cross, DEG, dot, len, norm, qrot, sub } from '../src/core/vec.ts';
 import { air, bodyAbs, spin, surfaceHeight, toFixed } from '../src/core/bodies.ts';
 import { orbitInfo } from '../src/core/orbit.ts';
-import type { StateView, VesselView } from '../src/server/contract.ts';
+import type { StateView, TruthView, VesselView } from '../src/server/contract.ts';
 import { fmtClock, fmtDist, fmtEta, fmtMass, fmtNum, fmtSpan, fmtSpeed, words } from './format.ts';
 import type { Pose, Store } from './store.ts';
 
@@ -37,6 +37,9 @@ const BAD = /lost|destroyed|failed|power_out|missed|anomaly|asteroid_impact/;
 const DAY = 21549;
 const KINDS = ['craft', 'rock', 'debris'];
 const TABS = ['events', 'messages', 'campaign'] as const;
+const READY = { ready: 'Ready', waiting: 'Not ready', silent: 'Silent, not waited for' };
+/** Digits that suit both a few people and tonnes of cargo. */
+const amount = (x: number, unit: string): string => `${fmtNum(x, !x || Math.abs(x) >= 1000 ? 0 : Math.abs(x) < 10 ? 2 : 1)} ${unit}`;
 const STATES: Record<string, number> = { active: 0, offered: 1, done: 2, failed: 3, expired: 4 };
 
 export function toast(message: string, error = false): void {
@@ -111,6 +114,7 @@ export class Hud {
   private tab: (typeof TABS)[number] = 'events';
   private keys = new Map<string, string>();
   private seenMessages = 0;
+  private directives = { session: -1, count: 0 };
 
   constructor() {
     for (const t of TABS) $('tab-' + t).onclick = () => this.show(t);
@@ -135,7 +139,7 @@ export class Hud {
       $('mission').replaceChildren(
         ...(m ? [el('b', null, m.title), `  ${words(m.assist)} assist, ${st.realism}${m.finished ? ', finished' : ''}`] : ['No mission']),
       );
-      $('score').textContent = m ? `${fmtNum(m.score)} / ${fmtNum(m.maxScore)}` : '';
+      $('score').textContent = m && !m.scenario ? `${fmtNum(m.score)} / ${fmtNum(m.maxScore)}` : '';
       $('objectives').replaceChildren(
         ...(m?.objectives.length
           ? m.objectives.map((o) =>
@@ -144,12 +148,18 @@ export class Hud {
                 { className: o.done ? 'done' : '' },
                 el('span', { className: 'tick', role: 'img', ariaLabel: o.done ? 'Done' : 'Open' }),
                 el('span', null, o.text),
-                el('span', { className: 'pts' }, fmtNum(o.points)),
+                o.points ? el('span', { className: 'pts' }, fmtNum(o.points)) : null,
               ),
             )
           : [el('p', { className: 'empty' }, 'This mission has no objectives. Fly freely.')]),
       );
+      this.scenario(m);
     });
+    const issued = m?.scenario?.directives ?? [];
+    if (this.directives.session === st.session)
+      for (const d of issued.slice(this.directives.count)) toast(`New directive at ${fmtClock(d.ut)}: ${d.text}`);
+    this.directives = { session: st.session, count: issued.length };
+    this.team(st.team);
     const list = [...st.vessels].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind)),
       count = (k: string): number => list.filter((v) => v.kind === k).length;
     this.when('vessels', selected + list.map((v) => `${v.id}${v.name}${v.kind}${v.body}${v.situation}`).join('|'), () => {
@@ -239,6 +249,69 @@ export class Hud {
     });
   }
 
+  private scenario(m: StateView['mission']): void {
+    const x = m?.scenario;
+    $('scenario-box').hidden = !x;
+    text($('objectives-title'), x ? 'Milestones' : 'Objectives');
+    if (!m || !x) return;
+    text($('scenario-title'), m.title);
+    text($('scenario-score'), `${fmtNum(m.score, 1)} / ${fmtNum(m.maxScore)}`);
+    const fill = el('b', null);
+    fill.style.width = `${x.points}%`;
+    $('scenario').replaceChildren(
+      el('div', { className: 'soft' }, `Level ${x.level}, ${x.world} world, seed ${x.seed}`),
+      el('b', { className: 'now' }, amount(x.value, x.unit)),
+      el('div', { className: 'goal' }, fill),
+      el(
+        'div',
+        { className: 'marks' },
+        el('span', null, `60: ${amount(x.witness, x.unit)}`),
+        el('span', null, `100: ${amount(x.bound, x.unit)}`),
+      ),
+      el('div', { className: 'soft' }, `${words(x.label)}. Between the marks points grow ${x.scale === 'linear' ? 'linearly' : x.scale}.`),
+      x.directives.length
+        ? el(
+            'ol',
+            null,
+            ...x.directives.map((d) =>
+              el(
+                'li',
+                null,
+                el(
+                  'button',
+                  { className: 'seek', title: 'Show this moment', onclick: () => this.onSeek(d.ut) },
+                  el('time', null, `Directive at ${fmtClock(d.ut)}`),
+                  d.text,
+                ),
+              ),
+            ),
+          )
+        : el('div', { className: 'soft' }, 'No directives issued.'),
+    );
+  }
+  private team(t: StateView['team']): void {
+    this.when('team', JSON.stringify(t) ?? '', () => {
+      $('team-box').hidden = !t;
+      if (!t) return;
+      text(
+        $('team-ready'),
+        t.switching ? 'One agent in turn' : `${t.members.filter((m) => m.state === 'ready').length} of ${t.members.length} ready`,
+      );
+      $('team').replaceChildren(
+        ...t.members.map((m) =>
+          el(
+            'li',
+            { className: t.switching ? '' : m.state },
+            el('b', null, words(m.role)),
+            el('span', { className: 'state' }, t.switching ? '' : READY[m.state]),
+            el('span', { className: 'soft' }, `Holds ${m.holds.join(', ') || 'nothing'}`),
+            el('span', { className: 'soft' }, `${fmtNum(m.calls)} ${m.calls === 1 ? 'call' : 'calls'}`),
+          ),
+        ),
+      );
+    });
+  }
+
   private environment(st: StateView): void {
     const { flare, expected, wind } = st.environment,
       next = expected.filter((f) => f.start > st.ut).sort((a, b) => a.start - b.start)[0],
@@ -301,6 +374,9 @@ export class Hud {
       v = snap?.view;
     text($('ut'), fmtClock(t));
     text($('shown'), fmtClock(t));
+    this.truth(v?.kind === 'craft' ? v : null, snap?.truth);
+    // Truth is reported only now and then, and never for times before this page was opened.
+    if (snap) text($('truth-note'), Math.abs(t - snap.seen) > 3 ? `as of ${fmtClock(snap.seen)}` : 'hidden from the crew');
     if (!pose || !v) {
       text($('met'), '–');
       text($('v-name'), 'No vessel selected');
@@ -421,6 +497,70 @@ export class Hud {
     this.resources(v);
   }
 
+  /** What a referee may know, next to what the instruments say. */
+  private truth(v: VesselView | null, x: TruthView | undefined): void {
+    $('truth-box').hidden = !v || !x;
+    if (!v || !x) return;
+    this.when('truth', JSON.stringify([v.resources, v.q, x]), () => {
+      // The angle between two attitudes, from the scalar product of their quaternions.
+      const tilt = (2 * Math.acos(Math.min(1, Math.abs(v.q.reduce((n, k, i) => n + k * x.q[i], 0))))) / DEG,
+        row = (name: string, says: number, is: number, unit: string, sub = false): HTMLElement =>
+          el(
+            'tr',
+            { className: [Math.abs(says - is) > 0.005 * Math.max(says, is) + 0.05 ? 'off' : '', sub ? 'sub' : ''].join(' ') },
+            el('td', null, name),
+            el('td', { className: 'num' }, fmtNum(says, 0, unit)),
+            el('td', { className: 'num' }, fmtNum(is, 0, unit)),
+          );
+      $('truth').replaceChildren(
+        x.faults.length
+          ? el(
+              'ul',
+              null,
+              ...x.faults.map((f) =>
+                el(
+                  'li',
+                  null,
+                  el('b', null, `${f.part}: ${words(f.cause).toLowerCase()}`),
+                  el(
+                    'span',
+                    { className: 'soft' },
+                    `${f.since === null ? '' : `Since ${fmtClock(f.since)}, `}${f.found ? 'cause known' : f.told ? 'noticed, cause unknown' : 'not noticed'}`,
+                  ),
+                ),
+              ),
+            )
+          : el('p', { className: 'empty' }, 'No faults.'),
+        tilt > 0.5 ? el('div', { className: 'tilt' }, `Indicated attitude is ${fmtNum(tilt, 1, '°')} off the true one`) : '',
+        el(
+          'table',
+          null,
+          el(
+            'thead',
+            null,
+            el(
+              'tr',
+              null,
+              el('th', null, 'Contents'),
+              el('th', { className: 'num' }, 'Instrument'),
+              el('th', { className: 'num' }, 'True'),
+            ),
+          ),
+          el(
+            'tbody',
+            null,
+            ...Object.entries(x.resources).flatMap(([k, is]) => {
+              const unit = RES[k]?.[2] ? ` ${RES[k][2]}` : '';
+              return [
+                row(RES[k]?.[0] ?? words(k), v.resources[k]?.amount ?? 0, is, unit),
+                ...(k === 'methalox' && x.tanks.length > 1 ? x.tanks.map((t) => row(t.part, t.gauge, t.actual, unit, true)) : []),
+              ];
+            }),
+          ),
+        ),
+      );
+    });
+  }
   private resources(v: VesselView): void {
     const list = Object.entries(v.resources).filter(([, r]) => r.capacity > 0),
       host = $('resources');

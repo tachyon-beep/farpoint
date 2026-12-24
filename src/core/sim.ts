@@ -624,7 +624,9 @@ export class Sim {
       );
     }
   }
+  /** The last step ended where a hidden failure begins; recording that instant would give it away. */ private secret = false;
   private record(): void {
+    if (this.secret) return;
     for (const v of this.u.vessels) {
       if (v.kind !== 'craft') continue;
       let l = this.history.get(v.id);
@@ -770,6 +772,7 @@ export class Sim {
 
   /** One short step for vessels under power, in air or near the ground. */
   private tickAll(busy: Vessel[]): void {
+    this.secret = false;
     const u = this.u;
     let h = 0.05;
     for (const v of busy) {
@@ -813,7 +816,8 @@ export class Sim {
   /** Length of the next coast step, from the state alone. */
   private coastStep(): number {
     const u = this.u;
-    let h = 7200;
+    let h = 7200,
+      fate = Infinity;
     for (const q of u.uplink) h = Math.min(h, q.at - u.ut);
     if (u.realism.storms) h = Math.min(h, flareEdge(u) - u.ut);
     if (u.campaign && u.campaign.nextOffer > u.ut) h = Math.min(h, u.campaign.nextOffer - u.ut);
@@ -829,13 +833,13 @@ export class Sim {
           if (!(o.period < 43000)) h = Math.min(h, Math.max(1, (0.05 * len(v.r)) / len(v.v)));
         }
       }
-      if ((u.realism.failures || u.realism.hidden) && v.kind === 'craft') h = Math.min(h, fateTime(v, u.ut) - u.ut);
+      if ((u.realism.failures || u.realism.hidden) && v.kind === 'craft') fate = Math.min(fate, fateTime(v, u.ut) - u.ut);
       if (u.realism.lifeSupport && v.parts.some((p) => p.crew.length)) h = Math.min(h, 3600);
       if (v.drive) h = Math.min(h, 10);
       if (v.parts.some((p) => p.on && ((def(p).drill && v.ground) || (def(p).refine && total(v, 'ore') > 0)))) h = Math.min(h, 10);
       if (v.nodes.length && v.nodes[0].ut + 60.5 > u.ut) h = Math.min(h, v.nodes[0].ut + 60.5 - u.ut);
     }
-    h = Math.max(this.gapLimit(h), 1e-3);
+    h = Math.max(this.gapLimit(Math.min(h, fate)), 1e-3);
     const w = this.watchers();
     if (w.length && h > 0.2) {
       const t0 = u.ut,
@@ -847,6 +851,7 @@ export class Sim {
       if (hit(t0 + h)) h = narrow(hit, t0, t0 + h) - t0;
       this.unlook(t0, back);
     }
+    this.secret = h >= fate - 1e-6;
     return h;
   }
 

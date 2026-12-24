@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +27,8 @@ const HELP = `farpoint <command>
 
 Divided team: serve --divided pilot,navigator,engineer gives each member its own token and view.
               --switching lets one agent take the roles in turn (act_as).
+Referee:      serve --referee also prints a viewer address that shows hidden faults and true contents.
+              A divided team always has one.
 
 Common options: --mission <id> --assist manual|standard|full --seed <n> --realism classic|realistic|expert --level 1-5 --world standard|shifted --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
 
@@ -43,6 +46,7 @@ const {
     world: { type: 'string' },
     divided: { type: 'string' },
     switching: { type: 'boolean' },
+    referee: { type: 'boolean' },
     lock: { type: 'boolean' },
     'log-dir': { type: 'string' },
     port: { type: 'string' },
@@ -112,10 +116,13 @@ switch (o.help ? 'help' : cmd) {
   }
   case 'serve': {
     const { serveHttp } = await import('./server/http.ts');
-    const s = session();
-    await serveHttp(s, port, o.host, o['allow-host']).catch((e: Error) => die(`Cannot listen on port ${port}: ${e.message}`));
-    if (!s.division) console.log(`Farpoint: viewer http://localhost:${port}  MCP http://localhost:${port}/mcp`);
-    else {
+    const s = session(),
+      referee = o.referee && !s.division ? randomBytes(12).toString('hex') : undefined;
+    await serveHttp(s, port, o.host, o['allow-host'], referee).catch((e: Error) => die(`Cannot listen on port ${port}: ${e.message}`));
+    if (!s.division) {
+      console.log(`Farpoint: viewer http://localhost:${port}  MCP http://localhost:${port}/mcp`);
+      if (referee) console.log(`  referee    http://localhost:${port}/?token=${referee}   (sees everything, keep it from the players)`);
+    } else {
       console.log(`Farpoint, divided team. Give each member only its own address:`);
       for (const r of s.division.roles)
         console.log(

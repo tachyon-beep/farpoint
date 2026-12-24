@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { cause, type Ending, follow, type Mark } from '../src/bench/causes.ts';
 import { bench } from '../src/bench/cli.ts';
 import { trespass, forbidden } from '../src/bench/episode.ts';
 import { Ledger } from '../src/bench/ledger.ts';
-import { keySource, type Participant, parseParticipant } from '../src/bench/participant.ts';
+import { type Api, cost, keySource, loadParticipant, type Participant, parseParticipant, worstCost } from '../src/bench/participant.ts';
 import { analyse, htmlReport, textReport } from '../src/bench/report.ts';
 import { counted, readManifest, runSuite, type Slot, slots } from '../src/bench/run.ts';
 import { chi2Quantile, estimate, type Groups, planned, tQuantile } from '../src/bench/stats.ts';
@@ -17,6 +17,7 @@ import { loadSuite, parseSuite, type Suite } from '../src/bench/suite.ts';
 import type { Design } from '../src/core/design.ts';
 import { cross, len, norm, qbetween, scale } from '../src/core/vec.ts';
 import { placeInOrbit } from '../src/missions/setup.ts';
+import type { Usage } from '../src/eval/runner.ts';
 import { Session } from '../src/server/session.ts';
 
 const KEY = 'sk-test-4f1c9b7e2d',
@@ -360,7 +361,7 @@ test('one scenario in three arrangements: divided members take turns, and no tok
     suite = suiteOf([hop(1), hop(1, { arrangement: 'divided', ...team }), hop(1, { arrangement: 'switching', ...team })]),
     r = await play(suite, [api('m', srv.url), agent('p', `writeFileSync('seen.txt', url + urls + readFileSync(prompt, 'utf8'));`, [])]),
     of = (id: string, a: string) => counted(r.list.find((s) => s.participant.id === id && s.instance.arrangement === a)!)!;
-  assert.equal(new Set(r.list.map((s) => counted(s)!.startHash)).size, 1);
+  assert.equal(new Set(r.list.map((s) => (s.attempts.at(-1) as { startHash?: string }).startHash)).size, 1);
   const div = of('m', 'divided');
   assert.equal(div.status, 'finished');
   assert.equal(div.report.usage.missionTime, 50);
@@ -588,4 +589,23 @@ test('reports are labelled exploratory and inconclusive when they must be, and n
   assert.match(t, /one scored higher\. A true difference of/);
   assert.match(t, /two: gave up early 3/);
   assert.doesNotMatch(html, /<script|(src|href)=/);
+});
+
+test('long requests are charged at their own rates', () => {
+  const p = loadParticipant('bench/participants/small.json') as Api,
+    u = (input: number): Usage => ({ input, cached: 0, cacheWrite: 0, output: 1000 });
+  assert.ok(Math.abs(cost(p.prices, u(100_000)) - 0.0105) < 1e-9);
+  assert.ok(Math.abs(cost(p.prices, u(100_001)) - 0.0525) < 1e-4);
+  assert.ok(worstCost(p.prices, { input: 100_001, output: 0 }) > 0.06);
+});
+
+test('the spending limit covers all runs kept side by side', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fp-runs-')),
+    file = join(dir, 'agent.json');
+  mkdirSync(join(dir, 'earlier'));
+  const l = new Ledger(join(dir, 'earlier', 'spending.jsonl'));
+  l.settle(l.reserve('x', 5)!, 5);
+  writeFileSync(file, JSON.stringify({ id: 'a', kind: 'command', command: ['true'], dollarsPerEpisode: 3 }));
+  assert.equal(await bench(['run', 'bench/suites/smoke.json', '--participant', file, '--out', join(dir, 'now'), '--max-dollars', '7']), 1);
+  assert.equal(new Ledger(join(dir, 'now', 'spending.jsonl')).total, 0);
 });

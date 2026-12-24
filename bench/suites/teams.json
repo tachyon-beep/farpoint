@@ -13,7 +13,7 @@
     {
       "mission": "convoy",
       "level": 4,
-      "seed": 9001,
+      "seed": 9105,
       "assist": "standard",
       "realism": "realistic",
       "world": "standard",
@@ -22,29 +22,37 @@
     {
       "mission": "convoy",
       "level": 4,
-      "seed": 9001,
+      "seed": 9105,
       "assist": "standard",
       "realism": "realistic",
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "divided",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "convoy",
       "level": 4,
-      "seed": 9001,
+      "seed": 9105,
       "assist": "standard",
       "realism": "realistic",
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "switching",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "convoy",
       "level": 4,
-      "seed": 9002,
+      "seed": 9107,
       "assist": "standard",
       "realism": "realistic",
       "world": "standard",
@@ -53,24 +61,32 @@
     {
       "mission": "convoy",
       "level": 4,
-      "seed": 9002,
+      "seed": 9107,
       "assist": "standard",
       "realism": "realistic",
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "divided",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "convoy",
       "level": 4,
-      "seed": 9002,
+      "seed": 9107,
       "assist": "standard",
       "realism": "realistic",
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "switching",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "convoy",
@@ -90,7 +106,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "divided",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "convoy",
@@ -101,7 +121,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "switching",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "convoy",
@@ -121,7 +145,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "divided",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "convoy",
@@ -132,7 +160,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "switching",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "stricken",
@@ -152,7 +184,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "divided",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "stricken",
@@ -163,7 +199,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "switching",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "stricken",
@@ -183,7 +223,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "divided",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "stricken",
@@ -194,7 +238,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "switching",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "stricken",
@@ -214,7 +262,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "divided",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "stricken",
@@ -225,7 +277,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "switching",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "stricken",
@@ -245,7 +301,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "divided",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     },
     {
       "mission": "stricken",
@@ -256,7 +316,11 @@
       "world": "standard",
       "purpose": "held-out",
       "arrangement": "switching",
-      "team": ["pilot", "navigator", "engineer"]
+      "team": [
+        "pilot",
+        "navigator",
+        "engineer"
+      ]
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { TOOLS } from './index.ts';
 import { z } from 'zod';
-import { crewOf } from '../../core/vessel.ts';
+import { crewOf, natural } from '../../core/vessel.ts';
 import { MISSIONS, missionById } from '../../missions/library.ts';
 import { missionOf } from '../../missions/registry.ts';
 import { FAMILIES } from '../../scenarios/engine.ts';
@@ -183,7 +183,7 @@ export const missionTools: Record<string, Tool> = {
       if (copy.sim.u.ut > s.sim.u.ut || (out as { ok: boolean }[]).some((x) => x.ok)) s.rehearsals++;
       return {
         rehearsal: true,
-        note: `Random part failures and solar flares are not rehearsed; the real flight may differ.${s.sim.u.realism.hidden ? ' The rehearsal starts from what the instruments show and treats undiagnosed parts as healthy.' : ''}`,
+        note: `Random part failures and solar flares are not rehearsed; the real flight may differ.${s.sim.u.realism.hidden ? ' The rehearsal starts from what the instruments show and treats undiagnosed parts as healthy.' : ''}${s.sim.u.vessels.some(natural) ? ' An asteroid nobody holds is rehearsed with an assumed mass, not its real one.' : ''}`,
         left: s.sim.u.mission.id === 'sandbox' ? 'unlimited' : 12 - s.rehearsals,
         steps: out,
       };

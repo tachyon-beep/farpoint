@@ -81,7 +81,7 @@ export const planningTools: Record<string, Tool> = {
       if (a.autostage === false) v.ap!.autoStage = false;
       return {
         armed: msg,
-        ...(bt.ok ? {} : { warning: `Needs ${nodeDv(v.nodes[0]).toFixed(0)} m/s but only ${bt.available.toFixed(0)} m/s is aboard.` }),
+        ...(bt.ok ? {} : { dv_warning: `Needs ${nodeDv(v.nodes[0]).toFixed(0)} m/s but only ${bt.available.toFixed(0)} m/s is aboard.` }),
         next: 'advance; it stops when the burn completes',
       };
     },

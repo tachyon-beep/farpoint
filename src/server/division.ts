@@ -68,6 +68,18 @@ const FIELDS: Record<string, Area> = {
   days_without_food: 'care',
   radiation: 'care',
   biome: 'care',
+  eccentricity: 'orbit',
+  inclination: 'orbit',
+  period: 'orbit',
+  periapsis_ut: 'orbit',
+  speed_at_periapsis: 'orbit',
+  excess_speed: 'orbit',
+  trajectory: 'orbit',
+  'set_target.distance': 'flight',
+  mono: 'systems',
+  from_left: 'systems',
+  to_now: 'systems',
+  dv_warning: 'systems',
   dv_available: 'systems',
   mass: 'systems',
   budget: 'systems',
@@ -100,12 +112,19 @@ const EVENTS: [RegExp, Area][] = [
   [/^(program|autopilot|landed|splashdown|liftoff|docked|undocked|separated)/, 'flight'],
 ];
 
+const areaOf = (event: string): Area | undefined => EVENTS.find(([r]) => r.test(event))?.[1];
+/** The type in an event line, which may name its vessel first: "[12.0] type: ..." or "[12.0] vessel type: ...". */
+const typeOf = (line: string): string => {
+  const [a = '', b = ''] = /^\S+ ([^:]*):/.exec(line)?.[1].split(' ').slice(-2).reverse() ?? [];
+  return a || b;
+};
 /** A team whose members each see part of the picture. */
 export class Division {
   /** Token to role; the referee sees everything and cannot act. */
   readonly tokens: Map<string, Role | 'referee'>;
   readonly roles: Role[];
   /** One agent may take the roles in turn. */ readonly switching: boolean;
+  /** A copy for rehearsals: the same views, but no say over the clock. */ private passive = false;
   private areas = new Map<Role, Set<Area>>();
   private ready = new Set<Role>();
   /** Calls made by others since each member was last heard. */ private silent = new Map<Role, number>();
@@ -121,6 +140,11 @@ export class Division {
       const holder = STANDINS[a].find((r) => this.roles.includes(r));
       if (holder) this.areas.get(holder)!.add(a);
     }
+  }
+  aside(): Division {
+    const d = new Division(this.roles, this.switching);
+    d.passive = true;
+    return d;
   }
   token(role: Role | 'referee'): string {
     return [...this.tokens].find(([, r]) => r === role)![0];
@@ -177,13 +201,14 @@ export class Division {
     if (['get_guide', 'read_messages', 'list_missions', 'go_no_go', 'ready', 'act_as'].includes(tool)) return x;
     const gone: Record<string, string[]> = {},
       walk = (y: unknown, key: string): unknown => {
-        if (key === 'events' && Array.isArray(y))
-          return y.filter((e) => typeof e !== 'string' || this.event(role, /\] (?:\S+ )?(\w+):/.exec(e)?.[1] ?? ''));
+        if (key === 'events' && Array.isArray(y)) return y.filter((e) => typeof e !== 'string' || this.event(role, typeOf(e)));
+        const stop = key === 'reason' && typeof y === 'string' ? /^event: (\w+)/.exec(y)?.[1] : undefined;
+        if (stop && !this.event(role, stop)) return `event reported to the ${this.holder(areaOf(stop)!)}`;
         if (Array.isArray(y)) return y.map((z) => walk(z, ''));
         if (typeof y !== 'object' || y === null || Buffer.isBuffer(y)) return y;
         const out: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(y)) {
-          const a = FIELDS[k];
+          const a = FIELDS[`${tool}.${k}`] ?? FIELDS[k];
           if (!a || this.holds(role, a)) out[k] = walk(v, k);
           else if (v !== undefined && !gone[this.holder(a)]?.includes(k)) (gone[this.holder(a)] ??= []).push(k);
         }
@@ -195,11 +220,12 @@ export class Division {
       : out;
   }
   event(role: Role, type: string): boolean {
-    const a = EVENTS.find(([r]) => r.test(type))?.[1];
+    const a = areaOf(type);
     return !a || this.holds(role, a);
   }
   /** Notes that a member is alive; after `patience` calls by others a silent member no longer holds up the clock. */
   heard(role: Role): void {
+    if (this.passive) return;
     for (const r of this.roles) this.silent.set(r, r === role ? 0 : (this.silent.get(r) ?? 0) + 1);
   }
   markReady(role: Role): Role[] {
@@ -208,7 +234,7 @@ export class Division {
   }
   /** Members who have not yet agreed to let time pass. */
   waitingFor(role: Role, patience = 40): Role[] {
-    if (this.switching) return [];
+    if (this.switching || this.passive) return [];
     return this.roles.filter((r) => r !== role && !this.ready.has(r) && (this.silent.get(r) ?? 0) < patience);
   }
   advanced(): void {

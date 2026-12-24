@@ -10,8 +10,9 @@ import type { Vessel } from '../core/types.ts';
 import { analyse, capacity, crewOf, def, massProps, natural, total } from '../core/vessel.ts';
 import { funds, progress } from '../missions/campaign.ts';
 import { missionOf } from '../missions/registry.ts';
-import { realismName, report } from '../missions/score.ts';
-import type { StateView, SystemView, VesselView } from './contract.ts';
+import { normalised, realismName, report } from '../missions/score.ts';
+import type { StateView, SystemView, TruthView, VesselView } from './contract.ts';
+import type { Division } from './division.ts';
 import type { Session } from './session.ts';
 
 export function systemView(s: Session): SystemView {
@@ -107,11 +108,42 @@ function vesselView(s: Session, real: Vessel): VesselView {
       : {},
   };
 }
-/** Everything the viewer shows, as the instruments give it. Hidden faults are added only for a referee. */
+function truthView(v: Vessel): TruthView {
+  const gauges = shown(v).parts;
+  return {
+    vessel: v.id,
+    faults: v.parts.flatMap((p) => [
+      ...(p.ail ? [{ part: p.id, cause: p.ail.cause, since: p.ail.since, told: !!p.ail.told, found: !!p.ail.found }] : []),
+      // A leak stays unannounced until it is large.
+      ...(p.fault ? [{ part: p.id, cause: p.fault, since: null, told: !!label(p), found: !!label(p) }] : []),
+    ]),
+    resources: Object.fromEntries(RESOURCES.filter((r) => capacity(v, r) > 0 && !natural(v)).map((r) => [r, total(v, r)])),
+    tanks: v.parts.flatMap((p, i) =>
+      p.cap.methalox ? [{ part: p.id, gauge: gauges[i].res.methalox ?? 0, actual: p.res.methalox ?? 0 }] : [],
+    ),
+    q: v.q,
+  };
+}
+function teamView(s: Session, d: Division): StateView['team'] {
+  // An observer is never a member, so these name everybody who has not agreed, and those still waited for.
+  const open = d.waitingFor('observer', Infinity),
+    awaited = d.waitingFor('observer');
+  return {
+    switching: d.switching,
+    members: d.roles.map((role) => ({
+      role,
+      holds: d.duties(role),
+      state: !open.includes(role) ? 'ready' : awaited.includes(role) ? 'waiting' : 'silent',
+      calls: [...s.clients.values()].reduce((n, c) => n + (c.role === role ? c.calls : 0), 0),
+    })),
+  };
+}
+/** Everything the viewer shows, as the instruments give it. Hidden faults and the team's state are added only for a referee. */
 export function stateView(s: Session, opts: { referee?: boolean } = {}): StateView {
   const u = s.sim.u,
     d = missionOf(u),
-    r = report(s.sim);
+    r = report(s.sim),
+    x = r.scenario;
   return {
     session: s.serial,
     ut: u.ut,
@@ -126,6 +158,21 @@ export function stateView(s: Session, opts: { referee?: boolean } = {}): StateVi
           score: r.score,
           maxScore: 100,
           objectives: r.objectives.map((o) => ({ id: o.id, text: o.text, points: o.points, done: o.done })),
+          scenario: x
+            ? {
+                level: x.level,
+                world: x.world,
+                seed: r.seed,
+                label: x.label,
+                unit: x.unit,
+                value: x.value,
+                witness: x.witness,
+                bound: x.bound,
+                scale: x.scale,
+                points: normalised(x.value, x.witness, x.bound, x.scale === 'by ratio'),
+                directives: (u.mission.issued ?? []).map(({ ut, text }) => ({ ut, text })),
+              }
+            : null,
         }
       : null,
     realism: realismName(u.realism),
@@ -160,12 +207,8 @@ export function stateView(s: Session, opts: { referee?: boolean } = {}): StateVi
     frameEnd: s.sim.frameBase + s.sim.frames.length,
     ...(opts.referee
       ? {
-          referee: u.vessels.map((v) => ({
-            vessel: v.id,
-            faults: v.parts.flatMap((p) => (p.ail ? [{ part: p.id, cause: p.ail.cause, since: p.ail.since, found: !!p.ail.found }] : [])),
-            resources: Object.fromEntries(RESOURCES.filter((r) => capacity(v, r) > 0 && !natural(v)).map((r) => [r, total(v, r)])),
-            q: v.q,
-          })),
+          referee: u.vessels.map(truthView),
+          ...(s.division ? { team: teamView(s, s.division) } : {}),
         }
       : {}),
   };

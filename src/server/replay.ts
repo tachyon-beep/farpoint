@@ -30,6 +30,7 @@ export function replay(file: string): ReplayResult {
     world: head.world,
   });
   s.designs = head.designs ?? [];
+  s.replaying = !!head.division;
   let diverged: number | null = null,
     calls = 0,
     expected = '';

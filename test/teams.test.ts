@@ -75,6 +75,33 @@ test('each quantity reaches only the member who holds it, by every way in', () =
   assert.match(as('pilot', 'get_status').text, /held_by_others.*engineer.*resources/);
 });
 
+test('replies of acting tools, default samples, events and rehearsals keep to the same limits', () => {
+  const { s, as } = team(['pilot', 'navigator', 'engineer'], { mission: 'stricken', level: 3, seed: 1, realism: 'expert' }),
+    v = s.sim.u.vessels[0],
+    go = (r: Role, t: string, a: unknown = {}): string => {
+      const x = as(r, t, a);
+      assert.ok(x.ok, `${t}: ${x.text}`);
+      return x.text;
+    },
+    all = (but: Role): void => {
+      for (const r of ['pilot', 'navigator', 'engineer'] as Role[]) if (r !== but) as(r, 'ready');
+    };
+  assert.match(go('navigator', 'add_node', { ut: 3000, prograde: 0.0001 }), /eccentricity/);
+  go('navigator', 'remove_nodes', {});
+  assert.doesNotMatch(go('pilot', 'set_controls', { attitude: 'prograde', rcs: true }), /mono|methalox/);
+  assert.doesNotMatch(go('pilot', 'translate', { forward: 0.01 }), /"mono":/);
+  all('pilot');
+  // Rehearsing neither uses up readiness nor lets anybody seem silent.
+  for (let i = 0; i < 3; i++)
+    go('pilot', 'simulate', { steps: [...Array(11).fill({ tool: 'get_status' }), { tool: 'advance', args: { seconds: 5 } }] });
+  const t = go('pilot', 'advance', { seconds: 900, samples: 3, stop_on: 'none', vessel: v.id });
+  assert.match(t, /ut,altitude/);
+  assert.doesNotMatch(t, /,apoapsis|anomaly/);
+  assert.equal(as('pilot', 'advance', { seconds: 5 }).ok, false);
+  assert.match(as('engineer', 'get_events').text, /anomaly/);
+  assert.doesNotMatch(as('pilot', 'get_events').text, /anomaly/);
+});
+
 test('a program may watch anything, but its variables cannot be read back', () => {
   const { as } = team();
   as('engineer', 'launch', { design: 'Courier' });
@@ -134,14 +161,16 @@ test('the three arrangements start from the same state, and a divided flight rep
   const o = { mission: 'convoy', level: 1, seed: 1, realism: 'realistic' } as const,
     dir = mkdtempSync(join(tmpdir(), 'fp-')),
     a = new Session({ ...o, assist: 'full' }),
-    b = team(ROLES, { ...o, logDir: dir }),
+    b = team(['pilot', 'navigator', 'engineer'], { ...o, logDir: dir }),
     c = team(ROLES, o, true);
   assert.equal(new Set([a, b.s, c.s].map((x) => x.sim.hash())).size, 1);
   b.as('pilot', 'advance', { seconds: 9 });
-  agree(b.as, 'pilot');
   b.as('pilot', 'set_controls', { vessel: 'hauler-1', attitude: 'retrograde' });
   assert.ok(b.as('pilot', 'advance', { seconds: 60, override: true }).ok);
+  // The pilot stands in for the director, the engineer for the scientist.
+  assert.ok(b.as('pilot', 'finish_mission').ok);
   const r = replay(b.s.logFile!);
+  assert.ok(r.session.sim.u.mission.finished);
   assert.ok(r.match, `diverged at ${r.divergedAt}`);
 });
 

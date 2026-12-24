@@ -58,6 +58,7 @@ export interface Mission {
   directives?: Directive[];
   /** Funds and seconds one unit of a directive's fraction stands for. */ need?: { funds: number; time: number };
   /** Heaviest vehicle allowed on the pad, kg. */ massLimit?: number;
+  /** Nothing can be launched. */ grounded?: boolean;
   id: string;
   title: string;
   tier: number;

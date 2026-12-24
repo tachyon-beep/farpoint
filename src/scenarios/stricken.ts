@@ -5,7 +5,7 @@ import type { Sim } from '../core/sim.ts';
 import { massProps } from '../core/vessel.ts';
 import type { Pilot } from '../eval/pilot.ts';
 import { placeInOrbit } from '../missions/setup.ts';
-import type { Context, Family } from './types.ts';
+import { type Context, type Family, firstReturns } from './types.ts';
 
 const SHIP = 'heron',
   CREW = ['Ada', 'Bex', 'Cyrus'],
@@ -130,6 +130,7 @@ export const stricken: Family = {
       hours = (x: number): string => (x / 3600).toFixed(1);
     return {
       crewed: true,
+      grounded: true,
       realism: { hidden: true, lifeSupport: true, engines: true },
       brief: `The ship Heron (vessel id "${SHIP}") circles ${body === 'luma' ? 'Luma' : 'Tellus'} at ${alt / 1000} km after a debris strike. Several systems no longer behave as they should; nobody knows what is broken. ${PATIENT} is hurt and gets worse by the hour. There is nothing to launch: bring the ship's crew back to Tellus with what is aboard. Aboard are Ada (pilot), Bex (engineer) and ${PATIENT} (scientist, hurt).`,
       hints: [
@@ -139,20 +140,12 @@ export const stricken: Family = {
       ],
       setup: (s) => setup(s, c),
       measure: {
-        label: `health of the two others on return, plus twice the condition of ${PATIENT}, which holds at 1 for ${hours(trip)} hours and then falls evenly to 0 over ${hours(span)} hours`,
+        label: `health of the two others on return, plus twice the condition of ${PATIENT}, which falls evenly from 1 at the start to 0 after ${hours(trip + span)} hours; what counts is the moment of recover_vessel`,
         unit: 'points',
         value: (s) =>
-          s.u.recoveries.reduce(
-            (n, r) =>
-              n +
-              Object.entries(r.health).reduce(
-                (k, [who, h]) => k + (who === PATIENT ? 2 * h * Math.min(1, Math.max(0, 1 - (r.ut - trip) / span)) : h),
-                0,
-              ),
-            0,
-          ),
+          firstReturns(s.u).reduce((n, r) => n + (r.name === PATIENT ? 2 * r.health * Math.max(0, 1 - r.ut / (trip + span)) : r.health), 0),
       },
-      // Home at once, everyone unharmed.
+      // Home at once, everyone unharmed; out of reach by the length of the way.
       bound: () => 4,
       directives:
         c.level >= 4

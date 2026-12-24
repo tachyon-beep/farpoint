@@ -60,6 +60,7 @@ node src/cli.ts serve --mission convoy --level 3 --divided pilot,navigator,engin
 - Areas nobody was named for go to a stand-in: without a scientist, for example, the engineer looks after crew and science.
 - Time moves only after every active member has called `ready`. Whoever holds command can override, which all can see. A member who stays silent for 40 calls no longer blocks.
 - Programs may watch any quantity, since the vessel's computer reads it and nobody is told.
+- `serve --referee` gives an ordinary session a referee address too. In expert realism it shows the true faults beside what the crew's instruments say.
 - `--switching` lets a single agent take the roles in turn with `act_as`. Comparing it with a divided team separates the effect of divided information from that of several heads.
 
 ### Let the runner drive a model
@@ -70,6 +71,44 @@ OPENAI_API_KEY=...    node src/cli.ts play --mission farside --provider openai -
 ```
 
 `--base-url` points at any compatible endpoint. `--repeat 5` runs seeds 1 to 5. Results and full transcripts go to `runs/`.
+
+## Benchmark
+
+Compares models or agents on the generated scenarios, with a spending limit and honest error bars. `bench/protocol.md` fixes the rules of a comparison before it starts.
+
+### Before the first paid run
+
+1. Put a key into the environment. It is never written to disk or to logs:
+
+   ```sh
+   export FARPOINT_API_KEY=...
+   ```
+
+2. Check the two prepared participants, `large` (claude-opus-5-6) and `small` (claude-haiku-5-5). `--ping` sends one tiny paid request each:
+
+   ```sh
+   node src/cli.ts bench doctor --participant bench/participants/large.json --participant bench/participants/small.json --ping
+   ```
+
+3. See what it may cost, then try the two smallest missions:
+
+   ```sh
+   node src/cli.ts bench plan bench/suites/screen.json --participant bench/participants/large.json --participant bench/participants/small.json
+   node src/cli.ts bench run bench/suites/smoke.json --participant bench/participants/small.json --max-dollars 200
+   node src/cli.ts bench report bench/runs/smoke
+   ```
+
+### Screening
+
+```sh
+node src/cli.ts bench run bench/suites/screen.json --participant bench/participants/large.json --participant bench/participants/small.json --max-dollars 200
+node src/cli.ts bench report bench/runs/screen
+```
+
+- An interrupted run continues with the same command. `--max-dollars` covers all runs under `bench/runs` together, so repeat the same number each time.
+- After screening, set levels by the rule in the protocol, commit it, then run `final.json` once. `teams.json` compares one agent, a divided team and one agent switching roles.
+- Other models: copy a file in `bench/participants`. `api` speaks to Anthropic or OpenAI style servers, `command` starts any agent program that can use MCP, `external` waits for an agent you connect by hand.
+- Do not change the simulator, the scenarios or the suites between screening and the final run. A changed suite is refused; a changed simulator is flagged in the report.
 
 ## Generated scenarios
 
@@ -89,7 +128,7 @@ node src/cli.ts serve --mission tanker --level 4 --seed 7 --realism realistic --
 | convoy | cargo landed by ships that arrive minutes apart | parallel work, precise landings |
 
 - **Levels 1 to 5** set funds and time to 2, 1.6, 1.35, 1.2 and 1.1 times what a plain scripted solution needs on that very instance. Every instance is proven by flying that solution first, so starting one takes a few seconds. Instances that cannot be proven are refused, with another seed suggested.
-- **Score:** 0 for nothing, 60 for the scripted result, 100 at a stated bound, linear between. Losing a crew member you launched costs 20.
+- **Score:** 0 for nothing, 60 for the scripted result, 100 at a stated bound. Where the bound is a natural maximum the scale is linear; where there is none, every further doubling earns the same. Losing a crew member you launched costs 20.
 - **Directives:** from level 2 on, requirements may change in flight: less money, less time, new targets, another distress call.
 - **`--world shifted`** changes the mass and orbit of every body except the home planet, so figures must be worked out, not recalled.
 
@@ -140,13 +179,15 @@ A training ladder. "Slack" is the budget divided by the cost of the scripted sol
 | Solar flares | radiation, shorter radio range | shelter, turning the tail to the star, shadow, going home |
 | Radio | light delay to distant uncrewed craft, blackout in entry plasma | programs uploaded in advance |
 
+`--realism expert` hides failures. The crew only learns that readings deviate, instruments can be wrong themselves, and the cause has to be found by comparing readings and running tests before a repair works. See `get_guide diagnosis`.
+
 Failures are fixed by the seed and the launch, not by how a model divides its calls, and no tool reveals them in advance. The score factor is 1.15.
 
 `--seed` changes where planets and moons are, so launch windows and lighting cannot be memorised. The star system and parts are original for the same reason.
 
 ## Scoring
 
-Out of 100: 85 for objectives, 10 for cost and 5 for time against par once every objective is done, minus 20 per crew member lost. The report also lists tool calls, errors, propellant, launches and a state hash. `adjustedScore` applies the assist and realism factors.
+For fixed missions, out of 100: 85 for objectives, 10 for cost and 5 for time against par once every objective is done, minus 20 per crew member lost. The report also lists tool calls, errors, propellant, launches and a state hash. `adjustedScore` applies the assist and realism factors. Generated scenarios are scored on one quantity instead, see above.
 
 ## Working like a flight team
 
