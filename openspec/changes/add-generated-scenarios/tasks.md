@@ -22,4 +22,4 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Fly four blind missions, one per family at level 3; verify no unfair stop, leak or misleading text, and fix what they show
+- [x] 4.1 Fly four blind missions, one per family at level 3; verify no unfair stop, leak or misleading text, and fix what they show

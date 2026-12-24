@@ -74,11 +74,11 @@ export const castaways: Family = {
     return {
       crewed: true,
       realism: { lifeSupport: true },
-      brief: `An evacuation has left ${list.length} people adrift around Tellus, each alone in a small capsule without engines or power: ${list.map((x) => `${x.name} (vessel "${x.id}")`).join(', ')}. Their supplies differ (get_status shows supplies_days); people survive about two days after running out, and suffer from the first hour of hunger. Bring as many as possible back to Tellus alive and in good health.`,
+      brief: `An evacuation has left ${list.length} people adrift around Tellus, each alone in a small capsule without engines or power: ${list.map((x) => `${x.name} (vessel "${x.id}")`).join(', ')}. Their supplies differ (get_status shows supplies_days); people survive about two days after running out, and their health falls from the first hour of hunger until they eat again. Bring as many as possible back to Tellus alive and in good health.`,
       hints: [
         'crew {action:"transfer", vessel:"<capsule>", name, to_vessel} moves a person by EVA within 200 m and 2 m/s; the rescue ship needs a free seat.',
         'One ship with several seats can visit several capsules; plane changes cost most.',
-        'Supplies can be carried to a capsule only by a person or a docking port, so order the visits by need.',
+        'The capsules have no docking port and people carry nothing across, so nobody can be fed before being picked up: order the visits by need. Aboard a ship with supplies people recover, twice as fast as they went hungry.',
       ],
       setup: (s) => {
         for (const x of list) place(s, c, x);

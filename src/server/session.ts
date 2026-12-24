@@ -308,7 +308,7 @@ export class Session {
       const late = BY_RADIO.has(name) ? this.sendLater(name, parsed.data) : null,
         raw = late ?? tool.run(this, parsed.data, client),
         out = div ? div.scrub(client.role, name, raw) : raw;
-      if (div && name === 'advance') div.advanced();
+      if (div && name === 'advance') div.advanced(this.sim.u.ut, /^event/.test((raw as { reason?: string }).reason ?? ''));
       if (acts && !this.sim.u.mission.finished) track(this.sim, true);
       if (out && typeof out === 'object' && 'png' in out) {
         const { png, ...rest } = out as { png: Buffer };
@@ -394,13 +394,18 @@ export class Session {
   }
   /** In a divided team time passes only by agreement, or by an order that everyone can see. */
   private mayAdvance(div: Division, client: Client, override: boolean): void {
-    const late = div.waitingFor(client.role);
-    if (!late.length) return;
+    const late = div.waitingFor(client.role),
+      note = (text: string): void =>
+        void this.messages.push({ n: this.messages.length + 1, ut: this.sim.u.ut, from: client.name, role: client.role, text });
+    if (!late.length) {
+      const gone = div.passedOver(client.role);
+      if (gone.length) note(`[order] Time passes without ${gone.join(', ')}, silent for a long while.`);
+      return;
+    }
     if (!override) throw new ToolError(`Not everyone is ready: waiting for ${late.join(', ')}. They call ready when time may pass.`);
     if (!div.holds(client.role, 'command'))
       throw new ToolError(`Only the ${div.holder('command')} may override. Waiting for ${late.join(', ')}.`);
-    const text = `[order] ${client.name} let time pass without waiting for ${late.join(', ')}.`;
-    this.messages.push({ n: this.messages.length + 1, ut: this.sim.u.ut, from: client.name, role: client.role, text });
+    note(`[order] ${client.name} let time pass without waiting for ${late.join(', ')}.`);
   }
 
   join(name: string, role: Role): Client {

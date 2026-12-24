@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Open-ended scores
-Generated scenarios SHALL report the achieved quantity in its own unit and a normalised score: 0 for no result, 60 for the witness result, 100 at a stated bound, and linear between these points.
+Generated scenarios SHALL report the achieved quantity in its own unit and a normalised score: 0 for no result, 60 for the witness result, 100 at a stated bound, linear up to the witness result, and above it linear where the bound is a natural maximum or by ratio where it is not.
 
 #### Scenario: Better than the witness
 - **WHEN** a flight delivers more than the witness did

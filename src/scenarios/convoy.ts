@@ -9,7 +9,7 @@ import { placeInOrbit } from '../missions/setup.ts';
 import type { Context, Family } from './types.ts';
 
 const CARGO = 900,
-  /** Cargo farther than this from the landing area is worth nothing, by level, m. */ RANGE = [150e3, 100e3, 60e3, 40e3, 25e3];
+  /** Distance from the landing area at which cargo is worth half, by level, m. */ HALF = [20e3, 10e3, 5e3, 2e3, 1e3];
 const ships = (c: Context): number => c.level + 1;
 /** Landing areas before and after the directive, near the side that faces Tellus. */
 function areas(u: Universe, c: Context): { lat: number; lon: number }[] {
@@ -35,7 +35,7 @@ export const convoy: Family = {
   purpose: 'parallel work, prioritising and precise landings',
   make: (c) => {
     const n = ships(c),
-      REACH = RANGE[c.level - 1],
+      half = HALF[c.level - 1],
       ids = Array.from({ length: n }, (_, i) => `hauler-${i + 1}`),
       moved = c.level >= 2;
     let sites: { lat: number; lon: number }[] = [];
@@ -43,10 +43,10 @@ export const convoy: Family = {
     return {
       crewed: false,
       grounded: true,
-      brief: `${n} uncrewed freighters (${ids.join(', ')}) are falling past Luma and will reach periapsis within minutes of each other. Each carries ${CARGO} kg of supplies for a base. Land as much of it as you can upright and close to the landing area given in the briefing data (site_latitude, site_longitude). Cargo on the spot counts in full, falling to nothing at ${REACH / 1000} km. No launches are possible, and a freighter that is not captured at periapsis is lost.`,
+      brief: `${n} uncrewed freighters (${ids.join(', ')}) are falling past Luma and will reach periapsis within minutes of each other. Each carries ${CARGO} kg of supplies for a base. Land as much of it as you can upright and close to the landing area given in the briefing data (site_latitude, site_longitude). Cargo on the spot counts in full, at ${half / 1000} km half, at ${(3 * half) / 1000} km a quarter. No launches are possible, and a freighter that neither lands nor enters orbit on this pass flies away.`,
       hints: [
         'All vessels move whenever time advances: prepare every ship before the first periapsis.',
-        'Capture burns happen behind Luma without contact. Programs and armed node burns continue there.',
+        'Luma hides part of the pass from mission control: no contact there. Programs and armed node burns continue there.',
         'Propellant covers a capture, a landing and a modest change of plan. The earlier a correction is made, the less it costs.',
       ],
       setup: (s) => {
@@ -61,7 +61,7 @@ export const convoy: Family = {
               parts: [
                 { id: 'core', part: 'probe-m' },
                 { id: 'store', part: 'supplies-m', on: 'core' },
-                { id: 'tank', part: 'tank-m-2000', on: 'store', fill: [0.78, 0.68, 0.6, 0.56, 0.53][c.level - 1] },
+                { id: 'tank', part: 'tank-m-2000', on: 'store', fill: [0.78, 0.64, 0.54, 0.49, 0.45][c.level - 1] },
                 { id: 'eng', part: 'eng-loft', on: 'tank' },
                 { id: 'leg', part: 'leg-m', on: 'tank', at: 'side', count: 4, offset: -0.5 },
                 { id: 'solar', part: 'solar-s', on: 'tank', at: 'side', count: 6, angle: 20, offset: 0.4 },
@@ -98,7 +98,7 @@ export const convoy: Family = {
         });
       },
       measure: {
-        label: `supplies landed upright, reduced in proportion to the distance from the landing area (nothing at ${REACH / 1000} km)`,
+        label: `supplies landed upright, divided by 1 + distance from the landing area / ${half / 1000} km`,
         unit: 'kg',
         value: (s) => {
           const t = site(s),
@@ -108,7 +108,7 @@ export const convoy: Family = {
             if (v.body !== 'luma' || !v.ground || v.ground.tipped || !ids.includes(v.id)) return sum;
             const d = angleBetween(v.ground.dir, goal) * R,
               kg = v.parts.reduce((k, p) => k + (p.id === 'store' ? (p.res.supplies ?? 0) : 0), 0);
-            return sum + kg * Math.max(0, 1 - d / REACH);
+            return sum + kg / (1 + d / half);
           }, 0);
         },
       },
@@ -118,7 +118,8 @@ export const convoy: Family = {
             {
               id: 'base-moved',
               text: () => `The base has moved. The landing area is now at latitude ${sites[1].lat}, longitude ${sites[1].lon}.`,
-              when: (s) => s.u.vessels.some((v) => ids.includes(v.id) && v.visited.includes('luma:orbit')),
+              // On final approach, whether the plan is to enter orbit first or to land directly.
+              when: (s) => s.u.ut > 5400 - 1500,
               time: c.level >= 4 ? 0.15 : 0,
               apply: (s) => void Object.assign(s.u.mission.vars, { site_latitude: sites[1].lat, site_longitude: sites[1].lon }),
             },

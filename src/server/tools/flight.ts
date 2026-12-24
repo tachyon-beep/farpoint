@@ -99,6 +99,7 @@ export const flightTools: Record<string, Tool> = {
             const d = def(q);
             return d.engine || d.gen?.fuel || d.drill || d.refine;
           }, 'an engine, fuel cell, drill or refinery')) {
+            if (p.fault === 'shutdown' && def(p).engine) fail(`${p.id} has failed and does not start; only a repair can bring it back.`);
             if (def(p).drill && !p.dep) {
               p.dep = 1;
               v.rev++;

@@ -31,7 +31,9 @@ Missions are objects with `setup`, boolean `objectives` and constants for budget
 
 **3. The witness must be plain and honest.** It sees only tool replies, so helpers that read the state are rewritten first. It may use full assist whatever the player's level. The report states this, so a manual player's 60 is not read as equal effort.
 
-**4. Bounds are stated per family** and must lie at least 1.3 times above the witness. Where a natural maximum exists it is used: everyone saved, all cargo landed. Otherwise the bound is a fixed multiple of the witness result: twice its economy applied to the funds allowed for `tanker`, and 2.5 times for `prospector` and `shield`. The design search first planned for `tanker` was dropped: it would have been a second optimiser to maintain, and its result no more meaningful as a scale.
+**4. Bounds are stated per family** and must lie at least 1.3 times above the witness. Where a natural maximum exists it is used and the scale is linear: everyone saved, all cargo landed on the spot. Otherwise (`tanker`, `prospector`, `shield`) the bound is a fixed multiple of the witness result and the scale goes by ratio, so every further doubling earns the same.
+- The first multiples (2 to 2.5) were far too low: in blind flights a strong model reached 4 to 110 times the witness and hit 100 everywhere. The multiples are now 10, 25 and 150, the levels put more people and ships under tighter limits, and distance from the landing area counts by halves.
+- The design search first planned for `tanker` was dropped: a second optimiser to maintain, for a scale no more meaningful.
 - *Alternative, rank against the best known run:* the scale would move whenever a better run appears.
 
 **5. Directives are data.** Each has a trigger, a message and one of six effects: change funds, deadline, target, crew health, pad availability, or add an objective. `blind()` removes pending ones from rehearsals and forecasts, as it does for flares.

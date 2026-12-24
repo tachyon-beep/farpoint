@@ -23,17 +23,18 @@ export const teamTools: Record<string, Tool> = {
       return {
         messages: out,
         ...(all.length > out.length ? { not_shown: all.length - out.length } : {}),
+        ...(s.division ? { not_ready: s.division.waitingFor(c.role) } : {}),
         team: [...s.clients.values()].map((c) => ({ name: c.name, role: c.role, calls: c.calls })),
       };
     },
   },
   ready: {
     inert: () => true,
-    desc: 'Divided teams: say that time may pass as far as you are concerned. Advance waits until every active member is ready; each advance resets this.',
-    input: z.object({}),
-    run: (s, _, c) => {
+    desc: 'Divided teams: say that time may pass as far as you are concerned. Advance waits until every active member is ready. One call covers one advance, or all until until_ut; an event that stops time ends it early.',
+    input: z.object({ until_ut: num.optional().describe('Stay ready until this time') }),
+    run: (s, a, c) => {
       if (!s.division) return { ready: true, note: 'This team shares all information; nobody has to wait.' };
-      const left = s.division.markReady(c.role);
+      const left = s.division.markReady(c.role, a.until_ut);
       return { ready: true, waiting_for: left };
     },
   },

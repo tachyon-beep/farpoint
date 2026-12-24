@@ -88,7 +88,7 @@ Triggers are checked every tick; repeat:true allows refiring. The last phase nee
 VARIABLES: ${Object.entries(VARS)
     .map(([k, v]) => `${k} (${v[0]})`)
     .join('; ')}.
-FUNCTIONS: ${FUNCTIONS.join(', ')}. interp(x, x1,y1, x2,y2, ...) is a lookup table. Operators: + - * / % ^ < <= > >= == != && || ! and cond ? a : b.
+FUNCTIONS: ${FUNCTIONS.join(', ')}. Angles are in degrees, also for sin, cos and atan2. interp(x, x1,y1, x2,y2, ...) is a lookup table. Operators: + - * / % ^ < <= > >= == != && || ! and cond ? a : b.
 ACTIONS: ${Object.entries(ACTIONS)
     .map(([k, v]) => `${k} (${v})`)
     .join('; ')}.
@@ -166,7 +166,7 @@ TESTS with run_test {test, part}, each costing time and charge per part and retu
 REPAIR: crew {action:'repair', name, to_part, suspect} takes ${REPAIR} s and one repair kit (repair_kits in get_status; ${KITS} per crewed part unless the mission says otherwise). part_action {action:'reset', part, suspect} is free and works from afar, once per part, but only for faults in electronics: ${(Object.keys(CAUSES) as Cause[]).filter((c) => kindOf(c).reset).join(', ')}. A wrong suspicion changes nothing and uses up the kit or the attempt. Not every fault is worth curing.
 AUTOPILOTS keep flying on bad readings and may stop short, miss or run dry. Rehearsals start from the indicated state, treat undiagnosed parts as healthy and refuse tests and repairs.`,
   crew: () => `PROFESSIONS (crew roster): engineers always succeed at repairs, others about 40% and only once per part; a healthy scientist aboard adds 25% to science.
-SUPPLIES (with life support): 2.5 kg per person per day of 21549 s. Capsules carry about 4-6 days. supplies-s holds 100 kg, supplies-m 900 kg; a powered recycler cuts use by 65%. A warning comes at one day left; people die after 2 days without. No consumption while landed on Tellus.
+SUPPLIES (with life support): 2.5 kg per person per day of 21549 s. Capsules carry about 4-6 days. supplies-s holds 100 kg, supplies-m 900 kg; a powered recycler cuts use by 65%. A warning comes at one day left; people die after 2 days without; once fed, hunger passes twice as fast as it built up. No consumption while landed on Tellus.
 RADIATION (with storms): dose 4 = ill (no EVA or science), 8 = dead. A strength-4 flare gives 16 per day in open space. Protection multiplies: near Tellus below 2500 km x0.08; shelter part x0.25; attitude anti_sun with 500 kg of propellant or supplies x0.5; in a body's shadow or an atmosphere zero. The space within 40000 km of Goliath gives 4 per day.
 REPAIR: crew {action:'repair', name, to_part, to_vessel}; in expert realism also suspect, see get_guide diagnosis. Works on your own vessel or one within 60 m at under 1 m/s, not while flying in air.
 TRANSFER: transfer_resource moves propellant, supplies or charge between parts of one vessel, docked vessels included.`,

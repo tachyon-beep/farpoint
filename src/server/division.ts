@@ -25,7 +25,7 @@ const list = (s: string): string[] => s.split(' ');
 export const VARIABLES: Record<Area, string[]> = {
   command: [],
   flight: list(
-    'altitude agl surface_speed vertical_speed horizontal_speed flight_path_angle pitch heading latitude longitude q mach angle_of_attack g_force throttle stop_agl pointing_error turn_rate sun_angle gravity target_distance target_speed target_closing port_forward port_right port_up rel_forward rel_right rel_up',
+    'altitude agl surface_speed vertical_speed course horizontal_speed flight_path_angle pitch heading q mach angle_of_attack g_force throttle stop_agl pointing_error turn_rate sun_angle gravity target_distance target_speed target_closing port_forward port_right port_up rel_forward rel_right rel_up',
   ),
   orbit: list('apoapsis periapsis eta_apoapsis eta_periapsis period eccentricity inclination orbital_speed node_eta'),
   systems: list('mass thrust max_thrust twr stage stages_left flameout methalox mono charge ablator temperature pressure faults'),
@@ -42,7 +42,7 @@ const FIELDS: Record<string, Area> = {
   attitude: 'flight',
   air: 'flight',
   target: 'flight',
-  impact: 'flight',
+  impact: 'orbit',
   throttle: 'flight',
   autopilot: 'flight',
   program: 'flight',
@@ -126,7 +126,7 @@ export class Division {
   /** One agent may take the roles in turn. */ readonly switching: boolean;
   /** A copy for rehearsals: the same views, but no say over the clock. */ private passive = false;
   private areas = new Map<Role, Set<Area>>();
-  private ready = new Set<Role>();
+  /** Until when each member has agreed; 0 stands for one advance. */ private ready = new Map<Role, number>();
   /** Calls made by others since each member was last heard. */ private silent = new Map<Role, number>();
   constructor(roles: Role[], switching = false) {
     this.roles = [...new Set(roles)].filter((r) => r !== 'observer');
@@ -192,7 +192,7 @@ export class Division {
     if (theirs.length)
       return `${theirs.map((x) => `${x.name} belongs to the ${x.holder}`).join('; ')}. Ask with post_message, or let an uploaded program watch it.`;
     // A program variable may hold a copy of somebody else's reading.
-    const known = new Set([...OWNER.keys(), 'ut', 'met', 'landed', 'link', 'phase_time', ...FUNCTIONS]),
+    const known = new Set([...OWNER.keys(), 'latitude', 'longitude', 'ut', 'met', 'landed', 'link', 'phase_time', ...FUNCTIONS]),
       unknown = names.find((n) => !known.has(n));
     return unknown ? `'${unknown}' is not a quantity you can read; program variables are not readable in a divided team.` : null;
   }
@@ -228,8 +228,8 @@ export class Division {
     if (this.passive) return;
     for (const r of this.roles) this.silent.set(r, r === role ? 0 : (this.silent.get(r) ?? 0) + 1);
   }
-  markReady(role: Role): Role[] {
-    this.ready.add(role);
+  markReady(role: Role, until = 0): Role[] {
+    this.ready.set(role, until);
     return this.waitingFor(role);
   }
   /** Members who have not yet agreed to let time pass. */
@@ -237,7 +237,14 @@ export class Division {
     if (this.switching || this.passive) return [];
     return this.roles.filter((r) => r !== role && !this.ready.has(r) && (this.silent.get(r) ?? 0) < patience);
   }
-  advanced(): void {
-    this.ready.clear();
+  /** Members who neither agreed nor said anything for so long that nobody waits for them. */
+  passedOver(role: Role): Role[] {
+    if (this.switching || this.passive) return [];
+    const awaited = this.waitingFor(role);
+    return this.roles.filter((r) => r !== role && !this.ready.has(r) && !awaited.includes(r));
+  }
+  /** Uses up single agreements; an event that stops time ends all of them. */
+  advanced(ut: number, event: boolean): void {
+    for (const [r, until] of this.ready) if (event || until <= ut) this.ready.delete(r);
   }
 }
