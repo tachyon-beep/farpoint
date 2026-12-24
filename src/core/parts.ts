@@ -104,9 +104,9 @@ const defs: Record<string, P> = {
   'shield-m': { name: 'Heat shield M', cat: 'thermal', mass: 100, cost: 300, d: 1.25, h: 0.2, res: { ablator: 160 }, shield: true, maxTemp: 3300, desc: 'Mount below the capsule; fly retrograde' },
   'shield-l': { name: 'Heat shield L', cat: 'thermal', mass: 450, cost: 700, d: 2.5, h: 0.3, res: { ablator: 700 }, shield: true, maxTemp: 3300, desc: 'Mount below the capsule; fly retrograde' },
 
-  'chute-nose': { name: 'Nose parachute', cat: 'recovery', mass: 100, cost: 420, d: 0.625, h: 0.4, blunt: 0.4, chute: { full: 560, semi: 5, maxQ: 16000, alt: 1000, speed: 450 }, maxTemp: 2400, desc: 'About 6 m/s at sea level for 1.2 t' },
-  'chute-side': { name: 'Radial parachute', cat: 'recovery', mass: 100, cost: 400, d: 0.4, h: 0.6, radial: true, chute: { full: 560, semi: 5, maxQ: 16000, alt: 1000, speed: 450 }, maxTemp: 2400, desc: 'Side-mounted parachute' },
-  'chute-big': { name: 'Triple parachute', cat: 'recovery', mass: 300, cost: 900, d: 1.25, h: 0.7, blunt: 0.4, chute: { full: 2000, semi: 15, maxQ: 16000, alt: 1000, speed: 450 }, maxTemp: 2400, desc: 'About 6 m/s at sea level for 4.5 t' },
+  'chute-nose': { name: 'Nose parachute', cat: 'recovery', mass: 100, cost: 420, d: 0.625, h: 0.4, blunt: 0.4, chute: { full: 560, semi: 5, maxQ: 16000, alt: 1000, speed: 350 }, maxTemp: 2400, desc: 'About 6 m/s at sea level for 1.2 t' },
+  'chute-side': { name: 'Radial parachute', cat: 'recovery', mass: 100, cost: 400, d: 0.4, h: 0.6, radial: true, chute: { full: 560, semi: 5, maxQ: 16000, alt: 1000, speed: 350 }, maxTemp: 2400, desc: 'Side-mounted parachute' },
+  'chute-big': { name: 'Triple parachute', cat: 'recovery', mass: 300, cost: 900, d: 1.25, h: 0.7, blunt: 0.4, chute: { full: 2000, semi: 15, maxQ: 16000, alt: 1000, speed: 350 }, maxTemp: 2400, desc: 'About 6 m/s at sea level for 4.5 t' },
   'drogue': { name: 'Drogue parachute', cat: 'recovery', mass: 60, cost: 250, d: 0.4, h: 0.5, radial: true, chute: { full: 45, semi: 6, maxQ: 45000, alt: 2500, speed: 900 }, maxTemp: 2600, desc: 'Opens at higher speed to slow for main parachutes' },
 
   'leg-s': { name: 'Landing leg S', cat: 'landing', mass: 20, cost: 150, d: 0.3, h: 1.0, radial: true, leg: { reach: 1.0, speed: 10 }, deploys: true, desc: 'For landers up to about 3 t' },

@@ -7,6 +7,7 @@ import { qbetween } from '../src/core/vec.ts';
 import { sunDir } from '../src/core/environment.ts';
 import type { Vessel } from '../src/core/types.ts';
 import { total } from '../src/core/vessel.ts';
+import { dock, undock } from '../src/core/structure.ts';
 import { placeInOrbit } from '../src/missions/setup.ts';
 import { replay } from '../src/server/replay.ts';
 import { Session } from '../src/server/session.ts';
@@ -92,7 +93,7 @@ test('resources move between docked parts without loss, and impossible moves are
 });
 
 test('rehearsal runs real physics, changes nothing and is limited', () => {
-  const s = new Session({ mission: 'orbit', assist: 'full', realism: 'realistic' }); ok(s, 'launch', { design: 'Courier' }); const h = s.sim.hash(); const r = ok(s, 'simulate', { steps: [{ tool: 'autopilot', args: { mode: 'ascent' } }, { tool: 'advance', args: { seconds: 2000 } }] }); assert.match(r.steps[1].result, /stable orbit/); assert.equal(s.sim.hash(), h);
+  const s = new Session({ mission: 'orbit', assist: 'full', realism: 'realistic' }); ok(s, 'launch', { design: 'Courier' }); const h = s.sim.hash(); const r = ok(s, 'simulate', { steps: [{ tool: 'autopilot', args: { mode: 'ascent' } }, { tool: 'advance', args: { seconds: 2000 } }] }); assert.match(JSON.stringify(r.steps[1].result), /stable orbit/); assert.equal(s.sim.hash(), h);
   no(s, 'simulate', { steps: [{ tool: 'finish_mission' }] }, /cannot be rehearsed/); for (let i = 0; i < 11; i++) ok(s, 'simulate', { steps: [{ tool: 'get_status' }] }); no(s, 'simulate', { steps: [{ tool: 'get_status' }] }, /used/); assert.equal(s.report().rehearsals, 12);
 });
 
@@ -111,10 +112,58 @@ test('realistic runs replay to the same hashes', () => { const r = runReference(
 test('images are PNG and leave state alone', () => { const s = real(1, {}); ok(s, 'launch', { design: 'Selene', crew: 3 }); for (const a of [{ view: 'map' }, { view: 'vessel' }, { view: 'map', focus: 'aurel' }]) { const r = s.call('view_image', a); assert.ok(r.ok, r.text); assert.equal(r.image!.subarray(1, 4).toString(), 'PNG'); } no(s, 'view_image', { view: 'map', focus: 'nowhere' }, /No vessel/); });
 
 test('striking an asteroid transfers momentum and destroys the impactor', () => {
-  const s = new Session({ mission: 'deflection', assist: 'full' }), rock = s.sim.u.vessels[0], v = put(s, 'k', [{ id: 'c', part: 'probe-m' }, { id: 't', part: 'tank-m-4000', on: 'c' }]); v.r = rock.r.map((x, i) => x - rock.v[i]! / Math.hypot(...rock.v) * 3000) as Vessel['r']; v.v = rock.v.map((x) => x * (1 + 500 / Math.hypot(...rock.v))) as Vessel['v']; s.sim.touch(v); const before = Math.hypot(...rock.v);
-  const r = s.sim.advance(30); assert.match(r.events.map((e) => e.type).join(), /impact_delivered/); assert.ok(!s.sim.u.vessels.includes(v)); assert.ok(Math.hypot(...rock.v) - before > 20 && Math.hypot(...rock.v) - before < 35, String(Math.hypot(...rock.v) - before));
+  const s = new Session({ mission: 'deflection', assist: 'full' }), rock = s.sim.u.vessels[0], v = put(s, 'k', [{ id: 'c', part: 'probe-m' }, { id: 't', part: 'tank-m-4000', on: 'c' }]); v.r = rock.r.map((x, i) => x - rock.v[i]! / Math.hypot(...rock.v) * 3000) as Vessel['r']; v.v = rock.v.map((x) => x * (1 + 500 / Math.hypot(...rock.v))) as Vessel['v']; s.sim.touch(v); const before = Math.hypot(...rock.v), expected = (2 * 4620 * 500) / (160000 + rock.parts[0].res.ore!);
+  const r = s.sim.advance(30); assert.match(r.events.map((e) => e.type).join(), /impact_delivered/); assert.ok(!s.sim.u.vessels.includes(v)); assert.ok(Math.abs((Math.hypot(...rock.v) - before) / expected - 1) < 0.15, `${Math.hypot(...rock.v) - before} ${expected}`);
 });
 
 test('apsis changes that meet the burn point give a circular orbit, not an escape', () => {
   const s = real(1, {}); put(s, 'p', [{ id: 'c', part: 'probe-m' }, { id: 't', part: 'tank-m-4000', on: 'c' }], { pe: 1e5, ap: 1.2e6 }); for (const value of [1.2e6, 1.205e6]) { const r = ok(s, 'plan_maneuver', { kind: 'set_periapsis', at: 'apoapsis', value, add: false }); assert.ok(r.dv > 200 && r.dv < 400, String(r.dv)); }
+});
+
+test('a program near a target is not stepped over on a slow distant orbit', () => {
+  const s = real(1, {}), a = put(s, 'a', [{ id: 'c', part: 'probe-m' }, { id: 'r', part: 'rtg', on: 'c', at: 'side' }], { pe: 1e6, ap: 4e7, phase: 170 }), b = put(s, 'b', [{ id: 'c', part: 'probe-m' }, { id: 'r', part: 'rtg', on: 'c', at: 'side' }], { pe: 1e6, ap: 4e7, phase: 170 });
+  b.r = [b.r[0] + 3000, b.r[1], b.r[2]]; b.v = [b.v[0], b.v[1] + 250, b.v[2]]; b.r = b.r.map((x, i) => x - (i === 1 ? 250 * 20000 : 0)) as Vessel['r']; s.sim.touch(b); void a;
+  ok(s, 'set_target', { vessel: 'a', target: 'b' }); const near = (ok(s, 'get_status', { vessel: 'a' }).target.closest_approach); ok(s, 'upload_program', { vessel: 'a', program: { phases: [{ until: `target_distance < ${near.dist * 1.2}` }] } });
+  assert.equal(ok(s, 'advance', { vessel: 'a', seconds: 90000 }).reason, 'event: program_done');
+});
+
+test('faults of a silent vessel stay unknown until someone is close', () => {
+  const s = new Session({ mission: 'dead-bird', assist: 'full' }); assert.doesNotMatch(s.call('get_parts', { vessel: 'argus' }).text + s.call('get_status', { vessel: 'argus' }).text, /jammed|FAULT|dead"/); const a = s.sim.u.vessels[0], v = put(s, 'v', crewed, { crew: ['Bex'] }); v.r = [a.r[0] + 40, a.r[1], a.r[2]]; v.v = [...a.v]; s.sim.touch(v); assert.match(s.call('get_parts', { vessel: 'argus' }).text, /FAULT: jammed/);
+  assert.equal(a.link.ok, false); ok(s, 'crew', { action: 'repair', name: 'Bex', to_vessel: 'argus', to_part: 'panel' });
+});
+
+const pod: Design['parts'] = [{ id: 'can', part: 'can-1' }, { id: 'port', part: 'dock-s', on: 'can', at: 'top' }, { id: 'sup', part: 'supplies-s', on: 'can' }];
+test('radiation dose and leaks do not depend on how time is split', () => {
+  const run = (step: number): { dose: number; fuel: number } => {
+    const s = real(3, { storms: true, failures: true }); s.sim.u.flares = [{ start: 30000, end: 40000, level: 3 }];
+    const v = put(s, 'c', pod, { pe: 3e6, ap: 3e6, crew: ['Ada'] }), t = put(s, 't', [{ id: 'c', part: 'probe-m' }, { id: 't', part: 'tank-m-4000', on: 'c' }], { pe: 3e6, ap: 3.1e6, phase: 90 });
+    for (const p of [...v.parts, ...t.parts]) p.fate = undefined; t.parts[1].fate = { fault: 'leak', ut: 20000 };
+    while (s.sim.u.ut < 45000) s.sim.advance(Math.min(step, 45000 - s.sim.u.ut), { stop: 'none' } as never);
+    return { dose: s.sim.u.crew.Ada.dose!, fuel: t.parts[1].res.methalox! };
+  };
+  const a = run(45000), b = run(100);
+  assert.ok(Math.abs(a.dose / b.dose - 1) < 0.08, `${a.dose} ${b.dose}`); assert.ok(Math.abs(a.fuel - b.fuel) < 5, `${a.fuel} ${b.fuel}`);
+});
+
+test('a failure due on debris does not slow the clock', () => {
+  const s = real(1, { failures: true }), v = put(s, 'd', [{ id: 'c', part: 'probe-m' }, { id: 't', part: 'tank-m-4000', on: 'c' }]); v.kind = 'debris'; v.parts[1].fate = { fault: 'leak', ut: 100 };
+  let n = 0; s.sim.watch = () => { n++; }; s.sim.advance(5000); assert.ok(n < 200, String(n));
+});
+
+test('forecasts do not reveal failures or flares still to come', () => {
+  const s = real(1, { failures: true, storms: true }), v = put(s, 'p', [{ id: 'c', part: 'can-1' }, { id: 'ch', part: 'chute-nose', on: 'c', at: 'top' }, { id: 'sh', part: 'shield-m', on: 'c' }], { pe: 20000, ap: 90000, phase: 180, crew: ['Ada'] });
+  for (const p of v.parts) p.fate = undefined; const clean = s.call('predict_landing', { vessel: 'p' }).text; v.parts[1].fate = { fault: 'jammed', ut: 300 }; assert.equal(s.call('predict_landing', { vessel: 'p' }).text, clean); assert.match(clean, /survive/);
+  const far = put(s, 'far', [{ id: 'c', part: 'probe-m' }, { id: 'a', part: 'ant-s', on: 'c', at: 'side' }], { pe: 2.4e8, ap: 2.4e8 }); void far; s.sim.u.flares = [{ start: 90000, end: 95000, level: 4 }]; assert.equal(ok(s, 'predict_link', { vessel: 'far', duration: 100000 }).windows.length, 1);
+});
+
+test('docking does not lend visits, launch dates or cargo to the partner', () => {
+  const s = real(1, {}), a = put(s, 'old', [{ id: 'c', part: 'probe-m' }, { id: 'port', part: 'dock-s', on: 'c', at: 'top' }]), b = put(s, 'new', pod, { crew: ['Ada'] }); a.launched = 0; b.launched = 500; a.visited.push('luma:landed');
+  dock(s.sim, b, 'port', a, 'port'); undock(s.sim, b, 'port'); const [x, y] = ['new', 'old'].map((id) => s.sim.find(id)!);
+  assert.equal(x.launched, 500); assert.equal(y.launched, 0); assert.ok(!x.visited.includes('luma:landed') && y.visited.includes('luma:landed')); assert.ok(!('luma:landed' in (s.sim.u.crew.Ada.been ?? {})));
+  const d = new Session({ mission: 'depot', assist: 'full' }), t = put(d, 'tug', [{ id: 'c', part: 'probe-m' }, { id: 'port2', part: 'dock-m', on: 'c', at: 'top' }, { id: 'bulk', part: 'tank-l-8000', on: 'c' }]); dock(d.sim, d.sim.find('depot')!, 'port', t, 'port2'); ok(d, 'advance', { seconds: 60 });
+  assert.ok(!('half' in d.sim.u.mission.done)); ok(d, 'transfer_resource', { resource: 'methalox', from: d.sim.u.vessels[0].parts.find((p) => p.def === 'tank-l-8000' && p.tag === 'tug')!.id, to: d.sim.u.vessels[0].parts.find((p) => p.def === 'tank-l-8000' && p.tag === 'depot')!.id, amount: 5000 }); assert.ok('full' in d.sim.u.mission.done);
+});
+
+test('waiting on the pad costs no supplies', () => {
+  const s = real(1, { lifeSupport: true }); ok(s, 'launch', { design: { name: 'W', parts: [{ id: 'c', part: 'can-1' }] }, crew: ['Ada'] }); const v = s.sim.u.vessels[0], had = total(v, 'supplies'); ok(s, 'advance', { seconds: 60000 }); assert.equal(total(v, 'supplies'), had);
 });

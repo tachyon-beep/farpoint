@@ -131,14 +131,14 @@ function syncControls(): void {
   $('play').textContent = play.playing ? 'Pause' : 'Play'; $('live').setAttribute('aria-pressed', String(play.live));
   if (!scrubbing) { const a = store.weightStart, s = store.weightEnd - a; scrub.value = String(s > 0 ? ((store.toWeight(play.t) - a) / s) * 10000 : 10000); }
   $('net').hidden = store.online;
-  const empty = !!store.state && !store.state.vessels.length && view === 'flight' && play.live;
+  const empty = !!store.state && !selected && view === 'flight' && play.live;
   $('notice').hidden = !!renderer && !empty; $('notice-launch').hidden = !empty;
   $('notice-text').textContent = renderer ? 'The launch pad is empty.' : 'No picture: this browser cannot create a WebGL 2 context. Turn on hardware acceleration and reload. The panels and controls still work.';
 }
 
 let focusKey = '';
 function syncFocus(): void {
-  const s = $<HTMLSelectElement>('focus'), sys = store.sys!, list = store.state!.vessels.filter((v) => v.kind === 'craft'), key = store.state!.session + list.map((v) => v.id + v.name).join();
+  const s = $<HTMLSelectElement>('focus'), sys = store.sys!, list = store.state!.vessels.filter((v) => v.kind !== 'debris'), key = store.state!.session + list.map((v) => v.id + v.name).join();
   if (key !== focusKey) {
     focusKey = key;
     const group = (label: string, o: HTMLOptionElement[]): HTMLOptGroupElement => { const g = el('optgroup', { label }); g.append(...o); return g; };
@@ -183,6 +183,7 @@ async function openDesigns(): Promise<void> {
 $('open-designs').onclick = $('notice-launch').onclick = () => void openDesigns();
 
 async function openMissions(): Promise<void> {
+  if (store.state?.realism === 'realistic') $<HTMLSelectElement>('realism').value = 'realistic';
   const body = $('missions-body'); body.replaceChildren(el('p', { className: 'empty' }, 'Loading missions.')); dialog('missions').showModal();
   const r = await callTool('list_missions'), list = (r.data as { missions?: { id: string; title: string; tier: number }[] } | undefined)?.missions;
   if (!r.ok || !list) { body.replaceChildren(el('p', { className: 'empty' }, r.text)); return; }
@@ -190,7 +191,7 @@ async function openMissions(): Promise<void> {
     const go = el('button', { className: 'primary' }, 'Start');
     go.onclick = async () => {
       go.disabled = true; pilot.running = false;
-      const x = await pilot.act('start_mission', { mission: m.id, assist: $<HTMLSelectElement>('assist').value, seed: Math.round($<HTMLInputElement>('seed').valueAsNumber) || 1 });
+      const x = await pilot.act('start_mission', { mission: m.id, assist: $<HTMLSelectElement>('assist').value, realism: $<HTMLSelectElement>('realism').value, seed: Math.round($<HTMLInputElement>('seed').valueAsNumber) || 1 });
       go.disabled = false;
       if (x.ok) dialog('missions').close();
     };
@@ -228,7 +229,7 @@ addEventListener('keydown', (e) => {
     case 'p': if (once) togglePlay(); break;
     case 'l': $('live').click(); break;
     case 'f': if (selected) map.look({ kind: 'vessel', id: selected }, poseOf(selected)); break;
-    case 'v': { const l = store.state?.vessels.filter((v) => v.kind === 'craft') ?? []; if (l.length) select(cycle(l, l.findIndex((v) => v.id === selected), e.shiftKey ? -1 : 1).id); break; }
+    case 'v': { const l = store.state?.vessels.filter((v) => v.kind !== 'debris') ?? []; if (l.length) select(cycle(l, l.findIndex((v) => v.id === selected), e.shiftKey ? -1 : 1).id); break; }
     case 'b': { const o = store.sys?.order ?? []; if (o.length) focusOn({ kind: 'body', id: cycle(o, map.focus?.kind === 'body' ? o.indexOf(map.focus.id) : -1, e.shiftKey ? -1 : 1) }); break; }
     default: return;
   }

@@ -44,7 +44,8 @@ export interface Flare { start: number; end: number; level: number }
 const table = new Map<number, Flare[]>();
 /** Flares from the seeded schedule plus any set by the mission. */
 export function flares(u: Universe): Flare[] {
-  if (!u.realism.storms) return [];
+  // Forecasts run on copies that hold only the flares already announced.
+  if (!u.realism.storms) return u.flares;
   let l = table.get(u.sys.seed);
   if (!l) {
     const r = rng(u.sys.seed ^ 0xf1a7e); let t = (3 + 12 * r()) * DAY;
@@ -55,9 +56,15 @@ export function flares(u: Universe): Flare[] {
   return u.flares.length ? [...u.flares, ...l] : l;
 }
 export const activeFlare = (u: Universe, t = u.ut): Flare | null => flares(u).filter((f) => t >= f.start && t < f.end).sort((a, b) => b.level - a.level)[0] ?? null;
+/** Removes everything the caller must not learn from a forecast: failures not yet shown and flares not yet announced. */
+export function blind(u: Universe, weather = true): void {
+  u.flares = weather ? flares(u).filter((f) => u.ut < f.end && f.start <= u.ut + DAY) : [];
+  u.realism = { ...u.realism, failures: false, storms: false };
+  for (const v of u.vessels) for (const p of v.parts) { p.fate = undefined; if (p.fault === 'leak' && !p.told) p.fault = undefined; }
+}
 /** Flares starting within the warning time. */
 export const warnedFlares = (u: Universe, ahead = DAY): Flare[] => flares(u).filter((f) => f.start > u.ut && f.start <= u.ut + ahead);
-export function flareEdge(u: Universe): number { let e = Infinity; for (const f of flares(u)) { if (f.start > u.ut) e = Math.min(e, f.start); if (f.end > u.ut) e = Math.min(e, f.end); } return e; }
+export function flareEdge(u: Universe): number { let e = Infinity; for (const f of flares(u)) { if (f.start > u.ut) e = Math.min(e, f.start - DAY > u.ut ? f.start - DAY : f.start); if (f.end > u.ut) e = Math.min(e, f.end); } return e; }
 
 /** Direction from the vessel to the star. */
 export const sunDir = (u: Universe, v: Vessel): V3 => scale(norm(add(bodyAbs(u.sys, v.body, u.ut).r, v.r)), -1);

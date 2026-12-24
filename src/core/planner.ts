@@ -30,11 +30,11 @@ export function closestApproach(u: Universe, v: Vessel, o: Vessel, span: number,
 /** Cheapest two-burn intercept of a vessel about the same body. */
 export function planIntercept(u: Universe, v: Vessel, o: Vessel, within = Infinity): { node: Burn; arrive: number; dv1: number; dv2: number } | null {
   const b = u.sys.bodies[v.body], mu = b.mu, me = orbitInfo(mu, v.r, v.v, u.ut), it = orbitInfo(mu, o.r, o.v, u.ut);
-  if (!Number.isFinite(me.period) || !Number.isFinite(it.period)) return null;
-  const safe = b.radius + (b.atm?.height ?? b.relief) * 1.02, P = Math.max(me.period, it.period), hoh = Math.PI * Math.sqrt(((me.sma + it.sma) / 2) ** 3 / mu);
-  const syn = Math.min(12 * P, Math.max(2 * P, 1 / Math.abs(1 / me.period - 1 / it.period + 1e-12)));
+  if (!Number.isFinite(it.period)) return null;
+  const safe = b.radius + (b.atm?.height ?? b.relief) * 1.02, mine = Number.isFinite(me.period) ? me.period : it.period, P = Math.max(mine, it.period), hoh = Math.PI * Math.sqrt((((me.sma > 0 ? me.sma : it.sma) + it.sma) / 2) ** 3 / mu);
+  const syn = Math.min(12 * P, Math.max(2 * P, 1 / Math.abs(1 / mine - 1 / it.period + 1e-12)));
   // Arrive before the target leaves this orbit or falls out of it.
-  const fate = nextEvent(u.sys, conicOf(u, o), true), last = Math.min(u.ut + within, fate.type === 'scan' || fate.type === 'none' ? Infinity : fate.t - 600);
+  const fate = nextEvent(u.sys, conicOf(u, o), true), last = Math.min(u.ut + within, fate.type === 'scan' || fate.type === 'none' ? Infinity : fate.t - Math.max(600, fate.type === 'air' || fate.type === 'impact' ? 0.2 * (fate.t - u.ut) : 0));
   let best: { t: number; f: number; c: number; v1: V3; dv1: number; dv2: number } | null = null;
   const test = (t: number, f: number): void => {
     if (t < u.ut + 30 || f < 60 || t + f > last) return;
@@ -44,10 +44,12 @@ export function planIntercept(u: Universe, v: Vessel, o: Vessel, within = Infini
     if (best && cost >= best.c) return;
     const inbound = dot(a.r, l.v1) < 0 || dot(c.r, l.v2) > 0;
     if (inbound && orbitInfo(mu, a.r, l.v1).pe < safe) return;
+    // The transfer must not run through a moon's sphere of influence.
+    if (u.sys.children[b.id].length) { const e = nextEvent(u.sys, { body: b.id, t, r: a.r, v: l.v1 }, true); if (e.type === 'enter' && e.t < t + f) return; }
     best = { t, f, c: cost, v1: l.v1, dv1, dv2 };
   };
-  const span = Math.min(syn * 1.1, last - u.ut), step = Math.min(P / 40, Math.max(me.period / 24, span / 1500));
-  for (let t = u.ut + 60; t < u.ut + span; t += step) for (let k = 0.35; k < 1.9; k += 0.08) test(t, hoh * k);
+  const span = Math.min(syn * 1.1, last - u.ut), step = Math.min(P / 40, Math.max(mine / 24, span / 1500));
+  for (let t = u.ut + 60; t < u.ut + span; t += step) for (const k of [0.04, 0.07, 0.11, 0.16, 0.22, 0.28, 0.35, 0.43, 0.51, 0.59, 0.67, 0.75, 0.83, 0.91, 0.99, 1.07, 1.15, 1.23, 1.35, 1.5, 1.7]) test(t, hoh * k);
   if (!best) return null;
   for (let s = 1, i = 0; i < 9; i++, s *= 0.5) { const { t, f } = best as { t: number; f: number }; for (const a of [-1, -0.5, 0, 0.5, 1]) for (const c of [-1, -0.5, 0, 0.5, 1]) test(t + a * s * step, f + c * s * hoh * 0.08); }
   const w = best as { t: number; f: number; v1: V3; dv1: number; dv2: number }, a = kepler(mu, v.r, v.v, w.t - u.ut);
@@ -241,7 +243,9 @@ function returnHome(u: Universe, v: Vessel, c: Conic, periapsis: number, t0: num
     if (!best || nodeDv(n) < nodeDv(best)) best = n;
   }
   if (!best) return 'No safe departure found.';
-  const fit = optimise(u, c, [], best, { body: home.id, periapsis }, { timeScale: o.period / 200 });
+  let fit = optimise(u, c, [], best, { body: home.id, periapsis }, { timeScale: o.period / 200 });
+  // Entering against the rotation is hotter: prefer a prograde arrival when it costs little.
+  if (fit.patch && fit.patch.o.inc > Math.PI / 2) { const alt = optimise(u, c, [], best, { body: home.id, periapsis, inclination: moon.orbit!.inc / DEG }, { timeScale: o.period / 200, iters: 110 }); if (alt.patch && alt.patch.o.inc < Math.PI / 2 && Math.abs(alt.patch.o.pe - home.radius - periapsis) < 5000 && nodeDv(alt.node) < nodeDv(fit.node) * 1.15 + 10) fit = alt; }
   return { kind: 'return', node: fit.node, dv: nodeDv(fit.node), departs: fit.node.ut, arrives: fit.patch?.conic.t ?? NaN, predicted: fit.patch && { periapsis: fit.patch.o.pe - home.radius, inclination: fit.patch.o.inc / DEG } };
 }
 

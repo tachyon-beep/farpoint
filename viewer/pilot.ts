@@ -4,7 +4,7 @@ import { toast } from './hud.ts';
 import type { Store } from './store.ts';
 
 export const WARPS = [1, 5, 50, 1000, 10000];
-export const ATTITUDES = ['free', 'hold', 'prograde', 'retrograde', 'normal', 'antinormal', 'radial_out', 'radial_in', 'surface_prograde', 'surface_retrograde', 'up', 'node', 'target', 'pitch_heading'];
+export const ATTITUDES = ['free', 'hold', 'prograde', 'retrograde', 'normal', 'antinormal', 'radial_out', 'radial_in', 'surface_prograde', 'surface_retrograde', 'up', 'sun', 'anti_sun', 'node', 'target', 'pitch_heading'];
 /** Wall-clock length of one real-time step, s. */
 const CHUNK = 0.4;
 interface Settings { throttle?: number; attitude?: string; pitch?: number; heading?: number; rcs?: boolean }

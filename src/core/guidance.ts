@@ -75,7 +75,7 @@ export function act(sim: Sim, v: Vessel, a: string): void {
     case 'execute_node': if (sim.u.mission.assist !== 'manual') startNode(sim, v); break;
     case 'pause': sim.event(v, 'program_pause', `${v.name}: program requested a pause.`, true); break;
     case 'end': if (v.prog) v.prog.done = true; break;
-    case 'translate': { const [f, r, t] = (arg ?? '').split(';').map((e) => clamp(evalOn(sim.u, v, e), -50, 50)); if ([f, r, t].every(Number.isFinite)) { v.rcs = true; v.push = [r, t, f]; } break; }
+    case 'translate': { const [f, r, t] = (arg ?? '').split(';').map((e) => clamp(evalOn(sim.u, v, e), -50, 50)); if ([f, r, t].every(Number.isFinite)) { v.rcs = true; v.push = [r, t, f]; } else if (!('nopush:' + v.id in sim.u.flags)) { sim.u.flags['nopush:' + v.id] = sim.u.ut; sim.event(v, 'program_warning', `${v.name}: translate skipped because a value is undefined (no target set?).`); } break; }
     case 'set': { const [n, e] = (arg ?? '').split(/=(.*)/s); if (v.prog) v.prog.vars[n] = evalOn(sim.u, v, e); break; }
   }
   sim.touch(v);
@@ -383,10 +383,15 @@ export function guide(sim: Sim, v: Vessel): void {
   if (v.ground) v.push = null;
 }
 
+/** Sampling interval for conditions while coasting: fine enough for the orbit and for any nearby target. */
+export function cadence(u: Universe, v: Vessel): number {
+  const t = v.target ? relTarget(u, v) : null;
+  return Math.min((0.01 * len(v.r)) / Math.max(1, len(v.v)), t ? Math.max(0.2, (0.05 * len(t.r)) / Math.max(0.1, len(t.v))) : Infinity, 3600);
+}
 /** Longest coast step that keeps this vessel's guidance responsive. */
 export function coastLimit(u: Universe, v: Vessel): number {
   if (v.kind !== 'craft' || v.dead) return Infinity;
-  const pace = v.ground ? 60 : (0.01 * len(v.r)) / Math.max(1, len(v.v));
+  const pace = v.ground ? 60 : cadence(u, v);
   let h = Infinity;
   if (v.prog && !v.prog.done) {
     // A final holding phase with nothing left to watch need not be sampled.

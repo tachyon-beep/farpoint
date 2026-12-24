@@ -1,6 +1,6 @@
 import { type V3, add, cross, scale, sub, DEG } from './vec.ts';
 import { PARTS, G0, type PartDef, type Resource } from './parts.ts';
-import type { Craft, VPart, Vessel } from './types.ts';
+import type { Universe, Craft, VPart, Vessel } from './types.ts';
 
 export const def = (p: VPart): PartDef => PARTS[p.def];
 
@@ -285,3 +285,6 @@ export const FIN_SLOPE = 3;
 export const crewOf = (c: Craft): string[] => c.parts.flatMap((p) => p.crew);
 export const seats = (c: Craft): number => c.parts.reduce((s, p) => s + (def(p).crew ?? 0), 0);
 export const hasProbe = (c: Craft): boolean => c.parts.some((p) => def(p).probe);
+
+/** Records that everyone aboard is at a place now. */
+export function reach(u: Universe, v: Vessel, place: string): void { for (const p of v.parts) for (const n of p.crew) { const c = u.crew[n]; if (c) (c.been ??= {})[place] = u.ut; } }

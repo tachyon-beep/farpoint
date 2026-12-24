@@ -17,9 +17,14 @@ const text = (e: HTMLElement, s: string): void => { if (e.textContent !== s) e.t
 
 const RES: Record<string, [name: string, color: string, unit: string]> = {
   methalox: ['Methalox', '#e8a55c', 'kg'], solid: ['Solid fuel', '#c98f6b', 'kg'], lh2: ['Hydrogen', '#7fc4e8', 'kg'], mono: ['Monoprop', '#d9d36a', 'kg'],
-  xenon: ['Xenon', '#8f9df0', 'kg'], ec: ['Charge', '#7fd88f', ''], ablator: ['Ablator', '#b0896f', 'kg'], ore: ['Ore', '#a99d8f', 'kg'],
+  xenon: ['Xenon', '#8f9df0', 'kg'], ec: ['Charge', '#7fd88f', ''], ablator: ['Ablator', '#b0896f', 'kg'], ore: ['Ore', '#a99d8f', 'kg'], supplies: ['Supplies', '#d6a5c9', 'kg'],
 };
-const BAD = /lost|destroyed|failed|power_out|missed/;
+const BAD = /lost|destroyed|failed|power_out|missed|anomaly|asteroid_impact/;
+/** Contract deadlines count days of the home world. */
+const DAY = 21549;
+const KINDS = ['craft', 'rock', 'debris'];
+const TABS = ['events', 'messages', 'campaign'] as const;
+const STATES: Record<string, number> = { active: 0, offered: 1, done: 2, failed: 3, expired: 4 };
 
 export function toast(message: string, error = false): void {
   const box = $('toasts'), t = el('div', { className: error ? 'toast err' : 'toast', textContent: message, title: 'Dismiss', onclick: () => t.remove() });
@@ -40,21 +45,34 @@ class Rows {
   private readonly cells = new Map<string, { rows: HTMLElement[]; dd: HTMLElement }>();
   private readonly host: HTMLElement; private readonly wrap: boolean;
   constructor(host: HTMLElement, wrap: boolean) { this.host = host; this.wrap = wrap; }
-  /** An empty value hides the row. */
-  set(label: string, value: string, note = '', cls = ''): void {
+  /** Rows are created on first use, hidden or not, so their order never depends on the data. */
+  private fill(label: string, key: string, cls: string, nodes: () => Child[]): void {
     let c = this.cells.get(label);
-    if (!c && !value) return;
     if (!c) {
       const dt = el('dt', null, label), dd = el('dd', null), rows = this.wrap ? [el('div', null, dt, dd)] : [dt, dd];
       this.host.append(...rows);
       this.cells.set(label, c = { rows, dd });
     }
-    const key = `${value}|${note}|${cls}`;
     if (c.dd.dataset.k === key) return;
     c.dd.dataset.k = key; c.dd.className = cls;
-    for (const r of c.rows) r.hidden = !value;
-    c.dd.replaceChildren(value, ...(note ? [el('small', null, note)] : []));
+    const list = nodes().filter((n): n is Node | string => !!n);
+    for (const r of c.rows) r.hidden = !list.length;
+    c.dd.replaceChildren(...list);
   }
+  /** An empty value hides the row. */
+  set(label: string, value: string, note = '', cls = ''): void { this.fill(label, `${value}|${note}|${cls}`, cls, () => (value ? [value, note && el('small', null, note)] : [])); }
+  /** One label with a line per entry. */
+  lines(label: string, list: { text: string; note: string; cls: string }[]): void {
+    this.fill(label, JSON.stringify(list), '', () => list.map((x) => el('div', { className: x.cls }, x.text, x.note && el('small', null, x.note))));
+  }
+}
+
+type Crew = VesselView['crewState'][number];
+function health(c: Crew): { note: string; cls: string } {
+  const l: string[] = [];
+  if (c.dose >= 0.05) l.push(`dose ${fmtNum(c.dose, 1)}${c.dose >= 8 ? ', fatal' : c.dose >= 4 ? ', ill' : ''}`);
+  if (c.hungryDays > 0) l.push(`hungry ${fmtNum(c.hungryDays, 1)} d`);
+  return { note: l.join(', '), cls: c.dose >= 4 ? 'off' : c.dose >= 2 || c.hungryDays > 0 ? 'warn' : '' };
 }
 
 export class Hud {
@@ -62,37 +80,44 @@ export class Hud {
   onSeek: (ut: number) => void = () => {};
   private readonly tel = new Rows($('telemetry'), true);
   private readonly status = new Rows($('status'), false);
-  private tab: 'events' | 'messages' = 'events';
+  private tab: (typeof TABS)[number] = 'events';
   private keys = new Map<string, string>();
   private seenMessages = 0;
 
   constructor() {
-    for (const t of ['events', 'messages'] as const) $('tab-' + t).onclick = () => {
-      this.tab = t; this.keys.delete('log');
-      $('tab-events').setAttribute('aria-pressed', String(t === 'events')); $('tab-messages').setAttribute('aria-pressed', String(t === 'messages'));
-    };
+    for (const t of TABS) $('tab-' + t).onclick = () => this.show(t);
+  }
+  private show(tab: (typeof TABS)[number]): void {
+    this.tab = tab; this.keys.delete('log');
+    for (const t of TABS) $('tab-' + t).setAttribute('aria-pressed', String(t === tab));
   }
   /** Runs `f` only when `key` differs from the last call for this slot. */
   private when(slot: string, key: string, f: () => void): void { if (this.keys.get(slot) !== key) { this.keys.set(slot, key); f(); } }
 
   lists(store: Store, st: StateView, selected: string | null): void {
     const m = st.mission, { events, messages } = store;
-    this.when('mission', JSON.stringify(m), () => {
-      $('mission').replaceChildren(...(m ? [el('b', null, m.title), `  ${words(m.assist)} assist${m.finished ? ', finished' : ''}`] : ['No mission']));
+    this.when('mission', JSON.stringify(m) + st.realism, () => {
+      $('mission').replaceChildren(...(m ? [el('b', null, m.title), `  ${words(m.assist)} assist, ${st.realism}${m.finished ? ', finished' : ''}`] : ['No mission']));
       $('score').textContent = m ? `${fmtNum(m.score)} / ${fmtNum(m.maxScore)}` : '';
       $('objectives').replaceChildren(...(m?.objectives.length ? m.objectives.map((o) => el('li', { className: o.done ? 'done' : '' }, el('span', { className: 'tick', role: 'img', ariaLabel: o.done ? 'Done' : 'Open' }), el('span', null, o.text), el('span', { className: 'pts' }, fmtNum(o.points)))) : [el('p', { className: 'empty' }, 'This mission has no objectives. Fly freely.')]));
     });
-    const list = [...st.vessels].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'craft' ? -1 : 1)), craft = list.filter((v) => v.kind === 'craft').length;
+    const list = [...st.vessels].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind)), count = (k: string): number => list.filter((v) => v.kind === k).length;
     this.when('vessels', selected + list.map((v) => `${v.id}${v.name}${v.kind}${v.body}${v.situation}`).join('|'), () => {
-      text($('vessel-count'), list.length ? `${craft} craft${list.length > craft ? `, ${list.length - craft} debris` : ''}` : '');
+      const rocks = count('rock');
+      text($('vessel-count'), [[count('craft'), 'craft'], [rocks, rocks > 1 ? 'asteroids' : 'asteroid'], [count('debris'), 'debris']].filter(([n]) => n).map((x) => x.join(' ')).join(', '));
       $('vessels').replaceChildren(...(list.length ? list.map((v) => {
-        const b = el('button', { className: v.kind, onclick: () => this.onPick(v.id) }, el('span', { className: 'name' }, v.name), el('span', { className: 'where' }, v.id), el('span', { className: 'where' }, `${words(v.body)}, ${words(v.situation).toLowerCase()}`));
+        const b = el('button', { className: v.kind, onclick: () => this.onPick(v.id) }, el('span', { className: 'name' }, v.name), el('span', { className: 'where' }, v.id), el('span', { className: 'where' }, `${v.kind === 'rock' ? 'Asteroid, ' : ''}${words(v.body)}, ${words(v.situation).toLowerCase()}`));
         b.setAttribute('aria-pressed', String(v.id === selected)); return b;
       }) : [el('p', { className: 'empty' }, 'Nothing in flight.')]));
     });
     if (this.tab === 'messages') this.seenMessages = messages.length;
     const unread = Math.max(0, messages.length - this.seenMessages);
-    text($('tab-messages'), unread ? `Agent messages (${unread})` : 'Agent messages');
+    const label = st.campaign ? 'Messages' : 'Agent messages';
+    text($('tab-messages'), unread ? `${label} (${unread})` : label);
+    $('tab-campaign').hidden = !st.campaign;
+    if (!st.campaign && this.tab === 'campaign') this.show('events');
+    this.environment(st);
+    if (st.campaign && this.tab === 'campaign') { this.campaign(st.campaign, st.ut); return; }
     const items = this.tab === 'events' ? events : messages, last = items[items.length - 1];
     this.when('log', `${st.session}|${items.length}|${last ? last.ut + ('msg' in last ? last.msg : last.text) : ''}`, () => {
       const box = $('log');
@@ -101,6 +126,30 @@ export class Hud {
         : messages.slice(-150).reverse().map((x) => el('li', null, el('time', null, fmtClock(x.ut)), el('span', { className: 'from' }, x.from), x.role && x.role !== x.from ? ` (${x.role})` : '', el('div', { className: 'msg' }, x.text)));
       box.replaceChildren(...(rows.length ? rows : [el('p', { className: 'empty' }, this.tab === 'events' ? 'No events yet.' : 'Agents have not posted anything yet.')]));
       box.scrollTop = 0;
+    });
+  }
+
+  private environment(st: StateView): void {
+    const { flare, expected, wind } = st.environment, next = expected.filter((f) => f.start > st.ut).sort((a, b) => a.start - b.start)[0], top = Math.max(0, ...wind.map((w) => w.speed)), low = wind[0]?.speed ?? 0;
+    const items: [text: string, cls: string][] = [];
+    if (flare) items.push([`Solar flare, ends in ${fmtSpan(flare.until - st.ut)}`, 'off']);
+    if (next) items.push([`Flare expected in ${fmtSpan(next.start - st.ut)}`, 'warn']);
+    if (top >= 1) items.push([`Launch wind ${fmtNum(top)} m/s aloft, ${fmtNum(low)} surface`, low > 10 || top > 50 ? 'warn' : '']);
+    this.when('env', JSON.stringify(items), () => { $('env').hidden = !items.length; $('env').replaceChildren(...items.map(([t, c]) => el('span', { className: c }, t))); });
+  }
+
+  private campaign(c: NonNullable<StateView['campaign']>, ut: number): void {
+    const list = [...c.contracts].sort((a, b) => (STATES[a.state] ?? 9) - (STATES[b.state] ?? 9) || a.id - b.id);
+    const left = (d: number | null): string => (d === null ? '' : `, ${fmtNum(Math.max(0, d - ut) / DAY, 1)} days left`);
+    this.when('log', 'campaign' + JSON.stringify([c, list.map((x) => left(x.deadline))]), () => {
+      const box = $('log'), keep = box.scrollTop, stat = (k: string, v: string): HTMLElement => el('div', null, el('dt', null, k), el('dd', null, v));
+      box.replaceChildren(
+        el('li', null, el('dl', { className: 'purse' }, stat('Funds', fmtNum(c.funds)), stat('Reputation', fmtNum(c.reputation)), stat('Science', fmtNum(c.science, 1))), el('div', { className: 'soft' }, c.tech.length ? `Technologies: ${c.tech.map((t) => words(t).toLowerCase()).join(', ')}` : 'No technologies researched yet.')),
+        ...list.map((x) => {
+          const open = x.state === 'active' || x.state === 'offered';
+          return el('li', { className: `contract ${x.state}`, title: x.brief }, el('div', { className: 'head' }, el('b', null, x.title), el('span', null, fmtNum(x.reward))), el('div', { className: 'state' }, `${words(x.state)}${x.state === 'active' ? left(x.deadline) : ''}`), x.note ? el('div', null, x.note) : null, open ? el('div', { className: 'soft' }, x.brief) : null);
+        }));
+      box.scrollTop = keep;
     });
   }
 
@@ -116,6 +165,8 @@ export class Hud {
     }
     for (const id of ['telemetry', 'status', 'stages', 'resources']) $(id).closest('section')!.style.display = '';
     $('telemetry').style.display = '';
+    const flown = v.kind === 'craft';
+    if (!flown) for (const id of ['status', 'stages', 'resources']) $(id).closest('section')!.style.display = 'none';
     const sys = store.sys!, b = sys.bodies[pose.body], fresh = Math.abs(t - snap.seen) < 0.02, T = v.telemetry, use = (k: string, f: () => number | null): number | null => (fresh && k in T ? T[k] : f());
     const up = norm(pose.r), alt = len(pose.r) - b.radius, wind: V3 = sub(pose.v, cross(spin(b), pose.r)), o = !pose.ground && len(pose.v) > 1 ? orbitInfo(b.mu, pose.r, pose.v, t) : null;
     // The newest report knows when launch happened, even for moments replayed from before it was fetched.
@@ -138,13 +189,14 @@ export class Hud {
     S.set('Vertical speed', fmtSpeed(vs), '', vs !== null && agl !== null && vs < -10 && !pose.ground && agl < -vs * 8 ? 'alert' : ''); S.set('Dynamic pressure', `${fmtNum(use('q', () => 0.5 * air(b, alt).rho * dot(wind, wind))! / 1000, 1)} kPa`);
     S.set('Apoapsis', o && !Number.isFinite(o.ap) ? 'Escape' : fmtDist(ap), o && Number.isFinite(o.ap) ? fmtEta(o.tAp) : ''); S.set('Periapsis', fmtDist(pe), o && pe !== null && pe > 0 ? fmtEta(o.tPe) : '');
     S.set('Pitch / heading', `${fmtNum(use('pitch', () => nose().pitch), 1, '°')} / ${fmtNum(use('heading', () => nose().heading), 0, '°')}`); S.set('Inclination', fmtNum(pose.ground ? null : use('inclination', () => (o ? o.inc / DEG : null)), 2, '°'));
-    S.set('Delta-v left', stale ? '–' : fmtSpeed(T.dv)); S.set('Thrust to weight', stale ? '–' : fmtNum(T.twr, 2), stale ? '' : fmtMass(T.mass));
+    S.set('Delta-v left', !flown ? '' : stale ? '–' : fmtSpeed(T.dv)); S.set('Thrust to weight', !flown ? '' : stale ? '–' : fmtNum(T.twr, 2), stale ? '' : fmtMass(T.mass));
     const Z = this.status, n = v.nodes.find((x) => x.ut > t) ?? v.nodes[0];
     Z.set('Throttle', `${fmtNum(pose.th * 100)}%`);
     Z.set('Attitude', words(v.attitude) + (v.rcs ? ', RCS on' : ''), !stale && T.pointing_error && T.pointing_error > 1 && v.attitude !== 'free' ? `${fmtNum(T.pointing_error)}° off` : '');
     Z.set('Autopilot', v.autopilot ? words(v.autopilot) : 'Off');
     Z.set('Link', v.link.ok ? words(v.link.via) : 'No signal', '', v.link.ok ? 'on' : 'off');
-    Z.set('Crew', v.crew.length ? v.crew.join(', ') : '');
+    Z.lines('Crew', v.crewState.map((c) => { const { note, cls } = health(c); return { text: `${c.name}, ${c.role}`, note, cls }; }));
+    Z.lines('Faults', v.parts.filter((p) => p.fault).map((p) => ({ text: p.id, note: p.fault!, cls: 'off' })));
     Z.set('Next node', n ? `${fmtSpeed(n.dv)} in ${fmtSpan(n.ut - t)}` : '');
     const tp = v.target ? poses.find((p) => p.id === v.target) : null, at = tp ? add(bodyAbs(sys, tp.body, t).r, tp.r) : v.target && sys.bodies[v.target] ? bodyAbs(sys, v.target, t).r : null;
     Z.set('Target', v.target ? sys.bodies[v.target]?.name ?? store.get(v.target)?.name ?? v.target : '', at ? fmtDist(len(sub(at, add(bodyAbs(sys, pose.body, t).r, pose.r)))) : '');

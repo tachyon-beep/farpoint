@@ -12,7 +12,7 @@ import type { Pose, Store } from './store.ts';
 
 /** One colour per successive patch: current orbit first, then what follows. */
 export const PATCH_COLORS = ['#4fc3f7', '#ffb454', '#c792ea', '#7fd88f', '#ff8a80', '#ffe082'];
-const DEBRIS = '#7b8794', OTHER = '#8fa3b5';
+export const DEBRIS = '#7b8794', OTHER = '#8fa3b5', ROCK = '#d6a77a';
 const col = new Map<string, THREE.Color>();
 const color = (s: string): THREE.Color => { let c = col.get(s); if (!c) col.set(s, c = new THREE.Color(s)); return c; };
 const tint = (hue: string): string => '#' + color(hue).clone().lerp(color('#ffffff'), 0.25).getHexString();
@@ -86,11 +86,11 @@ export class MapView {
     }
 
     for (const p of poses) {
-      const at = store.viewAt(p.id, t), v = at?.view, b = sys.bodies[p.body], base = sub(abs.get(p.body)!, origin), rel = add(base, p.r), sel = p.id === selected, junk = v?.kind === 'debris';
+      const at = store.viewAt(p.id, t), v = at?.view, b = sys.bodies[p.body], base = sub(abs.get(p.body)!, origin), rel = add(base, p.r), sel = p.id === selected, junk = v?.kind === 'debris', rock = v?.kind === 'rock', hue = junk ? DEBRIS : rock ? ROCK : OTHER;
       if (size(len(p.r), base) < 12 && !sel) continue;
-      over.add({ rel, label: junk && !sel ? undefined : v?.name ?? p.id, sub: !sel ? undefined : p.ground ? `On ${b.name}` : `${fmtDist(len(p.r) - b.radius)}  ${fmtSpeed(len(p.v))}`, color: sel ? '#ffffff' : junk ? DEBRIS : OTHER, shape: junk ? 'dot' : 'craft', rank: sel ? 10 : junk ? 0 : 6, pick: { kind: 'vessel', id: p.id }, dim: junk });
+      over.add({ rel, label: junk && !sel ? undefined : v?.name ?? p.id, sub: !sel ? undefined : p.ground ? `On ${b.name}` : `${fmtDist(len(p.r) - b.radius)}  ${fmtSpeed(len(p.v))}`, color: sel ? '#ffffff' : hue, shape: junk ? 'dot' : rock ? 'rock' : 'craft', rank: sel ? 10 : junk ? 0 : 6, pick: { kind: 'vessel', id: p.id }, dim: junk });
       if (p.ground || len(p.v) < 1) continue;
-      if (!sel) { this.lines.next(1, junk ? 0.22 : 0.45).set(conicPoints(b.mu, p.r, p.v, t, null, b.soi), base, color(junk ? DEBRIS : OTHER), 0.4); continue; }
+      if (!sel) { this.lines.next(1, junk ? 0.22 : 0.45).set(conicPoints(b.mu, p.r, p.v, t, null, b.soi), base, color(hue), 0.4); continue; }
       const patches = v && this.usable(sys, v, p, t);
       if (patches) this.drawPatches(patches, p, t, v, abs, origin, over);
       else { this.lines.next(2, 0.95).set(conicPoints(b.mu, p.r, p.v, t, null, b.soi), base, color(PATCH_COLORS[0]), 0.45); this.apsides(b, p.r, p.v, t, null, base, PATCH_COLORS[0], over, t); }

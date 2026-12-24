@@ -1,6 +1,7 @@
+import { sunlight } from './operations.ts';
 import { type V3, dot, len, qrot, sub } from './vec.ts';
 import { air } from './bodies.ts';
-import { activeFlare, DAY, inShadow, sunDir, warnedFlares } from './environment.ts';
+import { activeFlare, DAY, sunDir, warnedFlares } from './environment.ts';
 import { hash01 } from './rng.ts';
 import type { Sim } from './sim.ts';
 import type { Universe, Vessel, VPart } from './types.ts';
@@ -13,17 +14,17 @@ export type Fault = 'shutdown' | 'low thrust' | 'leak' | 'dead' | 'jammed' | 'no
 /** Chance of failure per flight and the fault it causes, for standard-grade parts. */
 function risk(p: VPart): { p: number; fault: Fault; burn?: boolean } | null {
   const d = def(p);
-  if (d.engine) return d.engine.fuel === 'solid' ? null : { p: 0.05, fault: 'shutdown', burn: true };
-  if (d.cat === 'tank' && d.res?.methalox) return { p: 0.02, fault: 'leak' };
-  if (d.antenna) return { p: 0.06, fault: 'dead' };
-  if (d.solar) return { p: 0.04, fault: 'jammed' };
-  if (d.torque) return { p: d.cat === 'control' ? 0.05 : 0.02, fault: 'dead' };
-  if (d.exp) return { p: 0.05, fault: 'dead' };
+  if (d.engine) return d.engine.fuel === 'solid' ? null : { p: 0.07, fault: 'shutdown', burn: true };
+  if (d.cat === 'tank' && d.res?.methalox) return { p: 0.03, fault: 'leak' };
+  if (d.antenna) return { p: 0.09, fault: 'dead' };
+  if (d.solar) return { p: 0.06, fault: 'jammed' };
+  if (d.torque) return { p: d.cat === 'control' ? 0.07 : 0.03, fault: 'dead' };
+  if (d.exp) return { p: 0.07, fault: 'dead' };
   if (d.chute) return { p: 0.02, fault: 'jammed' };
   if (d.recycle) return { p: 0.05, fault: 'dead' };
   return null;
 }
-export const GRADES = { standard: { cost: 1, risk: 1 }, high: { cost: 1.4, risk: 0.25 } } as const;
+export const GRADES = { standard: { cost: 1, risk: 1 }, high: { cost: 1.4, risk: 0.35 } } as const;
 export type Grade = keyof typeof GRADES;
 
 /** Decides at launch what will fail and when; outcomes depend only on seed, launch number and part id. */
@@ -55,11 +56,12 @@ export function strike(sim: Sim, v: Vessel, p: VPart, fault: Fault): void {
 }
 export function faultTick(sim: Sim, v: Vessel, dt: number): void {
   for (const p of v.parts) {
-    if (p.fate?.ut !== undefined && sim.u.ut >= p.fate.ut) strike(sim, v, p, p.fate.fault);
     if (p.fault === 'leak' && p.res.methalox) {
       p.res.methalox = Math.max(0, p.res.methalox - p.cap.methalox! * 4e-5 * dt);
       if (p.res.methalox < p.cap.methalox! * 0.75 && !p.told) { p.told = true; sim.event(v, 'anomaly', `${v.name}: ${p.id} ${SYMPTOM.leak}; ${p.res.methalox.toFixed(0)} kg left in it.`, true); }
     }
+    // After the drain, so a new leak is not charged for time before it opened.
+    if (p.fate?.ut !== undefined && sim.u.ut >= p.fate.ut) strike(sim, v, p, p.fate.fault);
   }
 }
 export function burnFate(sim: Sim, v: Vessel): void {
@@ -71,7 +73,7 @@ export const fateTime = (v: Vessel): number => v.parts.reduce((t, p) => Math.min
 const REMOTE = new Set<Fault>(['dead', 'jammed']);
 /** One remote power cycle per fault; works about a third of the time. */
 export function resetPart(sim: Sim, v: Vessel, p: VPart): string {
-  if (!p.fault) return `${p.id} reports no fault.`;
+  if (!p.fault || (p.fault === 'leak' && !p.told)) return `${p.id} reports no fault.`;
   if (!REMOTE.has(p.fault)) return `${p.id}: a power cycle cannot fix '${p.fault}'.`;
   if (p.tries) return `${p.id}: already power cycled without effect.`;
   p.tries = 1;
@@ -82,7 +84,7 @@ export function resetPart(sim: Sim, v: Vessel, p: VPart): string {
 }
 export function repairPart(sim: Sim, name: string, v: Vessel, p: VPart): string {
   const c = sim.u.crew[name];
-  if (!p.fault) return `${p.id} has no fault.`;
+  if (!p.fault || (p.fault === 'leak' && !p.told)) return `${p.id} has no known fault.`;
   const key = `${name}>${v.id}/${p.id}`;
   if (c.role !== 'engineer') {
     if (sim.u.flags['tried:' + key]) return `${name} has already tried and failed; an engineer is needed.`;
@@ -133,14 +135,14 @@ export function loseCrew(sim: Sim, v: Vessel, name: string, why: string): void {
 }
 
 /** Dose units per day at the vessel now: 4 makes a person ill, 8 is lethal. */
-export function doseRate(u: Universe, v: Vessel): number {
+export function doseRate(u: Universe, v: Vessel, dt = 0): number {
   const b = u.sys.bodies[v.body], alt = len(v.r) - b.radius;
   if (b.atm && alt < b.atm.height) return 0;
   let rate = v.body === 'goliath' && len(v.r) < 4e7 ? 4 : 0;
-  const f = inShadow(u, v) ? null : activeFlare(u);
+  const f = activeFlare(u, u.ut - dt / 2), sun = f ? sunlight(u, v, dt) : 0;
   // Tellus deflects most of a flare close in.
   const guard = v.body === u.sys.home && alt < 2.5e6 ? 0.08 : 1;
-  rate += (0.01 + (f ? f.level * 4 : 0)) * guard;
+  rate += (0.01 + (f ? f.level * 4 * sun : 0)) * guard;
   if (v.parts.some((p) => def(p).shelter)) rate *= 0.25;
   // Tail towards the star puts tanks and engines between it and the crew.
   if (f && dot(qrot(v.q, [0, 0, 1]), sunDir(u, v)) < -0.9 && total(v, 'methalox') + total(v, 'supplies') > 500) rate *= 0.5;
@@ -151,9 +153,8 @@ export function crewTick(sim: Sim, v: Vessel, dt: number): void {
   const u = sim.u, who = crewOf(v);
   if (!who.length) return;
   if (u.realism.lifeSupport) {
-    const need = appetite(v) * dt, got = draw(v, 'supplies', need), short = need > 0 ? 1 - got / need : 0, left = total(v, 'supplies') / (appetite(v) || 1);
-    const home = v.body === u.sys.home && v.ground;
-    if (left < DAY && !home && !(`low:${v.id}` in u.flags)) { u.flags[`low:${v.id}`] = u.ut; sim.event(v, 'supplies_low', `${v.name}: supplies for ${(left / DAY).toFixed(1)} days left.`, true); }
+    const home = v.body === u.sys.home && !!v.ground, need = home ? 0 : appetite(v) * dt, got = draw(v, 'supplies', need), short = need > 0 ? 1 - got / need : 0, left = total(v, 'supplies') / (appetite(v) || 1);
+        if (left < DAY && !home && !(`low:${v.id}` in u.flags)) { u.flags[`low:${v.id}`] = u.ut; sim.event(v, 'supplies_low', `${v.name}: supplies for ${(left / DAY).toFixed(1)} days left.`, true); }
     if (left > 2 * DAY) delete u.flags[`low:${v.id}`];
     for (const n of who) {
       const c = u.crew[n], was = c.hungry ?? 0;
@@ -163,7 +164,7 @@ export function crewTick(sim: Sim, v: Vessel, dt: number): void {
     }
   }
   if (u.realism.storms) {
-    const add = (doseRate(u, v) * dt) / DAY;
+    const add = (doseRate(u, v, dt) * dt) / DAY;
     for (const n of crewOf(v)) {
       const c = u.crew[n], was = c.dose ?? 0;
       c.dose = was + add;
@@ -186,7 +187,7 @@ export function spaceWeather(sim: Sim): void {
 
 /** Entry plasma cuts radio links. */
 export function plasma(u: Universe, v: Vessel): boolean {
-  if (!u.realism.comms || v.ground) return false;
+  if (!u.realism.comms || v.ground || len(v.v) < 1900) return false;
   const b = u.sys.bodies[v.body], a = air(b, len(v.r) - b.radius);
   return a.rho > 0 && Math.sqrt(a.rho) * len(v.v) ** 3 > 2.5e8;
 }

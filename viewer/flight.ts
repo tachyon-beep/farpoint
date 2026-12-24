@@ -6,6 +6,7 @@ import { OrbitCam } from './camera.ts';
 import { Craft } from './craft.ts';
 import { Air, Globe, Ground, lightAt } from './planet.ts';
 import { fmtDist } from './format.ts';
+import { DEBRIS, ROCK } from './map.ts';
 import type { Overlay } from './overlay.ts';
 import type { Pose, Store } from './store.ts';
 
@@ -140,7 +141,7 @@ export class FlightView {
       if (p === me) continue;
       const rel = p.body === body.id ? sub(p.r, r) : null, v = store.viewAt(p.id, t)?.view;
       if (!rel || len(rel) < 60 || len(rel) > 2e6) continue;
-      over.add({ rel, label: v?.name ?? p.id, sub: fmtDist(len(rel)), color: v?.kind === 'debris' ? '#7b8794' : '#8fd3f7', shape: 'ring', rank: v?.kind === 'debris' ? 1 : 5, dim: v?.kind === 'debris', pick: { kind: 'vessel', id: p.id } });
+      over.add({ rel, label: v?.name ?? p.id, sub: fmtDist(len(rel)), color: v?.kind === 'debris' ? DEBRIS : v?.kind === 'rock' ? ROCK : '#8fd3f7', shape: 'ring', rank: v?.kind === 'debris' ? 1 : 5, dim: v?.kind === 'debris', pick: { kind: 'vessel', id: p.id } });
     }
     over.draw(camera);
   }

@@ -298,9 +298,9 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
     d.name = 'Umbra'; d.parts.splice(2, 1, { id: 'haven', part: 'shelter', on: 'pod' }, { id: 'shield', part: 'shield-l', on: 'haven' }); d.parts.find((x) => x.id === 'tankL')!.fill = 0.7;
     d.parts = d.parts.filter((x) => x.id !== 'leg');
     p.launch(d, 3); p.ascend(90000); p.node('plan_transfer', { target: 'luma', periapsis: 25000 }); p.trim('luma', 25000, 3600); p.arrive('luma');
-    p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.my('set_controls', { attitude: 'anti_sun' });
+    p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.my('set_controls', { attitude: 'anti_sun' }); p.my('advance', { seconds: 26500, stop_on: 'none' });
     p.node('plan_transfer', { target: 'tellus', periapsis: 30000 }); p.my('set_controls', { attitude: 'anti_sun' }); p.arrive('tellus'); p.trim('tellus', 30000, 600); p.my('set_controls', { attitude: 'anti_sun' }); p.home();
-    while (p.s.sim.u.ut < 2.5 * 21549) p.do('advance', { seconds: 10000 });
+    while (p.s.sim.u.ut < 3.6 * 21549) p.do('advance', { seconds: 10000 });
   } },
   homestead: { assist: 'full', fly: (p) => {
     p.launch({ name: 'Pioneer', parts: [
@@ -321,7 +321,7 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
       { id: 'brain', part: 'probe-m' }, { id: 'claw', part: 'claw', on: 'brain', at: 'top' }, { id: 'wheel', part: 'wheel-m', on: 'brain' }, { id: 'mono', part: 'mono-m', on: 'wheel', fill: 0.6 }, { id: 'tank2', part: 'tank-m-4000', on: 'mono' }, { id: 'eng2', part: 'eng-loft', on: 'tank2' }, { id: 'rcs', part: 'rcs-quad', on: 'tank2', at: 'side', count: 4, angle: 45, offset: 1 }, { id: 'solar', part: 'solar-s', on: 'tank2', at: 'side', count: 6 }, { id: 'ant', part: 'ant-s', on: 'brain', at: 'side' }, ...BASE,
     ], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2']] });
     p.ascend(90000); p.my('set_target', { target: 'bolide', port: 'rock' }); p.my('autopilot', { mode: 'rendezvous' }); p.finish(); p.my('autopilot', { mode: 'dock' }); p.docked(6000);
-    p.my('set_controls', { attitude: 'prograde' }); p.node('plan_maneuver', { kind: 'set_periapsis', at: 'now', value: 160000 }); p.my('advance', { seconds: 11.2 * 21549 - p.s.sim.u.ut, stop_on: 'none' });
+    p.my('set_controls', { attitude: 'prograde' }); p.node('plan_maneuver', { kind: 'set_periapsis', at: 'now', value: 120000 }); p.my('advance', { seconds: 11.2 * 21549 - p.s.sim.u.ut, stop_on: 'none' });
   } },
   campaign: { assist: 'full', fly: agency },
   'grand-tour': { assist: 'full', fly: (p) => {

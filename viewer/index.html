@@ -47,7 +47,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 #vessels .debris { opacity: .55; }
 #log-box { flex: 1 1 0; display: flex; flex-direction: column; padding-bottom: 0; min-height: 120px; }
 .tabs { display: flex; gap: 2px; margin-bottom: 6px; }
-.tabs button { flex: 1; }
+.tabs button { flex: 1 1 auto; padding: 0 6px; }
 #log { flex: 1; padding-bottom: 8px; }
 #log li { padding: 4px 0; border-top: 1px solid #1a242e; overflow-wrap: anywhere; }
 #log li:first-child { border-top: 0; }
@@ -58,11 +58,18 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 #log button.seek:hover, #log button.seek:focus-visible { color: #fff; text-decoration: underline; text-decoration-color: #4a5e72; }
 #log .from { color: var(--accent); font-weight: 600; }
 #log .msg { white-space: pre-wrap; }
+.soft { color: var(--soft); }
+.purse { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 4px; } .purse dd { font-weight: 600; font-size: 14px; }
+.contract .head { display: flex; justify-content: space-between; gap: 8px; } .contract .head span { font-variant-numeric: tabular-nums; }
+.contract .state { color: var(--soft); font-size: 12px; } .contract.active .state { color: var(--accent); } .contract.done .state { color: var(--good); } .contract.failed .state { color: var(--bad); }
+.contract .soft { font-size: 12px; } .contract.done, .contract.failed { opacity: .7; }
 .empty { color: var(--soft); margin: 0; }
 
-main { display: grid; grid-template-rows: 36px minmax(0, 1fr); background: var(--line); gap: 1px; }
+main { display: grid; grid-template: 36px minmax(0, 1fr) / minmax(0, 1fr); background: var(--line); gap: 1px; }
 .viewbar { background: var(--panel); display: flex; align-items: center; gap: 10px; padding: 0 10px; }
-.viewbar .hint { margin-left: auto; color: var(--soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#env { flex: none; display: flex; gap: 14px; font-size: 12px; white-space: nowrap; color: var(--soft); }
+#env .off { color: var(--bad); font-weight: 600; } .warn, #env .warn { color: var(--warn); }
+.viewbar .hint { min-width: 0; margin-left: auto; color: var(--soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #stage { position: relative; background: #000; overflow: hidden; touch-action: none; cursor: grab; }
 #stage:active { cursor: grabbing; }
 #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -84,7 +91,8 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 #status { display: grid; grid-template-columns: 76px 1fr; gap: 1px 8px; margin: 0; font-size: 12px; }
 #status dt { font-size: 12px; line-height: inherit; } #status dd { overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
-#status .off { color: var(--bad); } #status .on { color: var(--good); }
+#status .off { color: var(--bad); } #status small { color: var(--soft); margin-left: 6px; } #status .off small, #status .warn small { color: inherit; }
+#status .on { color: var(--good); }
 #stages li { display: grid; grid-template-columns: 38px 1fr; padding: 1px 0; color: var(--soft); }
 #stages li:first-child { color: var(--text); }
 #stages { max-height: 76px; font-size: 12px; }
@@ -107,7 +115,7 @@ button, select, input { font: inherit; color: inherit; }
 button, select, input[type=number] { background: var(--raise); border: 1px solid #2f4052; border-radius: 4px; height: 26px; padding: 0 9px; white-space: nowrap; }
 button { cursor: pointer; } button:hover:not(:disabled) { background: #213040; border-color: #42586e; }
 button:disabled, select:disabled, input:disabled { opacity: .4; cursor: default; }
-button[aria-pressed=true] { background: #17405a; border-color: var(--accent); color: #fff; }
+button[aria-pressed=true], button[aria-pressed=true]:hover:not(:disabled) { background: #17405a; border-color: var(--accent); color: #fff; }
 button.primary { background: #14618a; border-color: #2a8bbb; color: #fff; font-weight: 600; } button.primary:hover:not(:disabled) { background: #1a76a6; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input[type=number] { width: 66px; padding: 0 4px 0 7px; font-variant-numeric: tabular-nums; }
@@ -151,7 +159,7 @@ kbd { font: 11px var(--mono); background: var(--raise); border: 1px solid #2f405
   <section id="objectives-box"><h2>Objectives <span id="score"></span></h2><ul id="objectives" class="scroll"></ul></section>
   <section id="vessels-box"><h2>Vessels <span id="vessel-count"></span></h2><div id="vessels" class="scroll"></div></section>
   <section id="log-box">
-    <div class="tabs seg"><button id="tab-events" aria-pressed="true">Events</button><button id="tab-messages" aria-pressed="false">Agent messages</button></div>
+    <div class="tabs seg"><button id="tab-events" aria-pressed="true">Events</button><button id="tab-messages" aria-pressed="false">Agent messages</button><button id="tab-campaign" aria-pressed="false" hidden>Campaign</button></div>
     <ol id="log" class="scroll"></ol>
   </section>
 </aside>
@@ -160,6 +168,7 @@ kbd { font: 11px var(--mono); background: var(--raise); border: 1px solid #2f405
   <div class="viewbar">
     <div class="seg"><button id="view-flight" aria-pressed="true">Flight</button><button id="view-map" aria-pressed="false">Map</button></div>
     <label>Focus <select id="focus"></select></label>
+    <span id="env" role="status" hidden></span>
     <span class="hint" id="hint"></span>
   </div>
   <div id="stage">
@@ -205,6 +214,7 @@ kbd { font: 11px var(--mono); background: var(--raise); border: 1px solid #2f405
 <dialog id="designs"><div class="dlg-head"><h1>Launch a vessel</h1><button data-close>Close</button></div><div class="dlg-body" id="designs-body"></div></dialog>
 <dialog id="missions"><div class="dlg-head"><h1>Start a mission</h1>
   <label>Assist <select id="assist"><option value="manual">Manual</option><option value="standard" selected>Standard</option><option value="full">Full</option></select></label>
+  <label>Realism <select id="realism"><option value="classic" selected>Classic</option><option value="realistic">Realistic</option></select></label>
   <label>Seed <input id="seed" type="number" min="0" step="1" value="1"></label><button data-close>Close</button></div><div class="dlg-body" id="missions-body"></div></dialog>
 <dialog id="keys" style="width:620px"><div class="dlg-head"><h1>Keyboard shortcuts</h1><button data-close>Close</button></div><div class="dlg-body keys">
   <kbd>Z</kbd><span>Full throttle</span><kbd>X</kbd><span>Cut throttle</span>

@@ -1,7 +1,7 @@
 import { type V3, add, cross, dot, len, norm, qaxis, qconj, qmul, qnorm, qrot, scale, sub } from './vec.ts';
 import { surfaceHeight, surfaceNormal, terrain, toFixed, toInertial } from './bodies.ts';
 import type { Universe, Vessel, VPart, Craft } from './types.ts';
-import { crewOf, def, dropped, hasProbe, massProps, subtree, topo } from './vessel.ts';
+import { reach, crewOf, def, dropped, hasProbe, massProps, subtree, topo } from './vessel.ts';
 import { airspeed, bodyOf, noseOf, portPose, portSide } from './telemetry.ts';
 import type { Sim } from './sim.ts';
 
@@ -126,9 +126,11 @@ export function destroy(sim: Sim, v: Vessel, ids: string[], why: string): void {
   v.parts = rest; v.rev++;
   regroup(sim, v, groups, 1);
   if (!v.parts.some((p) => def(p).crew || def(p).probe)) {
-    v.kind = 'debris'; v.ap = null; v.prog = null; v.att = null; v.throttle = 0;
+    const rock = v.parts.find((p) => def(p).rock);
+    v.kind = rock ? 'rock' : 'debris'; v.ap = null; v.prog = null; v.att = null; v.throttle = 0;
     sim.event(v, 'vessel_lost', `${v.name} lost its command part. ${why}`, true);
-    if (v.ground || len(v.r) < bodyOf(u, v).radius + (bodyOf(u, v).atm?.height ?? 0)) sim.remove(v);
+    if (rock) { sim.touch(v); if (rock.tag && !sim.find(rock.tag)) { v.id = rock.tag; v.name = rock.tag[0].toUpperCase() + rock.tag.slice(1); } sim.touch(v); }
+    else if (v.ground || len(v.r) < bodyOf(u, v).radius + (bodyOf(u, v).atm?.height ?? 0)) sim.remove(v);
   }
 }
 
@@ -136,6 +138,7 @@ export function destroy(sim: Sim, v: Vessel, ids: string[], why: string): void {
 export function contact(sim: Sim, v: Vessel): void {
   const u = sim.u, b = bodyOf(u, v), up = norm(v.r), s = airspeed(u, v), dir = norm(toFixed(b, v.r, u.ut)), water = b.ocean && terrain(b, dir) < 0;
   const hs = Math.sqrt(Math.max(0, dot(s, s) - dot(s, up) ** 2)), v0 = Math.max(-dot(s, up), water ? 0 : -dot(s, toInertial(b, surfaceNormal(b, dir), u.ut)));
+  if (v.parts.some((p) => def(p).rock)) { sim.meteor(v); return; }
   let vs = v0;
   const why = (tol: number, what: string): string => `hit ${water ? 'water' : 'ground'} at ${v0.toFixed(1)} m/s vertical, ${hs.toFixed(1)} m/s horizontal (${what} survives ${tol} m/s)`;
   for (let i = 0; i < 40; i++) {
@@ -167,9 +170,10 @@ export function contact(sim: Sim, v: Vessel): void {
     v.w = [0, 0, 0]; v.throttle = 0; v.push = null; v.settled = true;
     if (v.ap) { v.ap = null; }
     if (!v.visited.includes(b.id + ':landed')) v.visited.push(b.id + ':landed');
+    reach(u, v, b.id + ':landed');
     sim.touch(v); sim.pin(v);
     const at = sim.where(v);
-    sim.event(v, water ? 'splashdown' : 'landed', `${v.name} ${water ? 'splashed down' : tipped ? 'landed but TIPPED OVER (' + cause + ')' : 'landed'} on ${b.name} at ${at.lat.toFixed(3)}, ${at.lon.toFixed(3)} (${at.biome}), touchdown ${v0.toFixed(1)} m/s vertical, ${hs.toFixed(1)} m/s horizontal.${b.id === u.sys.home ? ' Use recover_vessel to bring it home.' : ''}`, true);
+    sim.event(v, water ? 'splashdown' : 'landed', `${v.name} ${water ? 'splashed down' : tipped ? 'landed but TIPPED OVER (' + cause + ')' : 'landed'} on ${b.name} at ${at.lat.toFixed(3)}, ${at.lon.toFixed(3)} (${at.biome}), touchdown ${v0.toFixed(1)} m/s vertical, ${hs.toFixed(1)} m/s horizontal${v.stats.maxG > 3 ? `, peak load this flight ${v.stats.maxG.toFixed(1)} g` : ''}.${b.id === u.sys.home ? ' Use recover_vessel to bring it home.' : ''}`, true);
     return;
   }
 }
@@ -202,13 +206,12 @@ export function dock(sim: Sim, a: Vessel, pa: string, b: Vessel, pb: string): vo
     if (def(p).engine && def(p).engine!.fuel !== 'solid') p.on = false;
     p.id = name(p.id); p.pos = add(p.pos, shift);
   }
-  A.dock = { other: name(pb), name: b.name, id: b.id, kind, ...saved };
+  A.dock = { other: name(pb), name: b.name, id: b.id, kind, launched: b.launched, visited: [...b.visited], hostVisited: [...a.visited], ...saved };
   const com0 = ma.com;
   a.parts.push(...b.parts); a.rev++;
   a.fuelLines.push(...saved.fuelLines);
   a.r = add(a.r, qrot(a.q, sub(massProps(a).com, com0))); a.v = vel; a.w = [0, 0, 0]; a.push = null; b.push = null;
   if (a.kind === 'debris') a.kind = kind;
-  for (const x of b.visited) if (!a.visited.includes(x)) a.visited.push(x);
   for (const p of b.parts) for (const c of p.crew) if (u.crew[c]) u.crew[c].vessel = a.id;
   if (a.ap?.kind === 'dock' || a.ap?.kind === 'rendezvous') a.ap = null;
   if (a.target?.id === b.id) a.target = null;
@@ -220,7 +223,7 @@ export function dock(sim: Sim, a: Vessel, pa: string, b: Vessel, pb: string): vo
 }
 
 export function undock(sim: Sim, v: Vessel, port: string): Vessel {
-  const p = topo(v).byId.get(port)!, d = p.dock!, u = sim.u, hostId = v.id, hostName = v.name, group = subtree(v, p.parent === d.other ? p.id : d.other), inGroup = new Set(group), rest = v.parts.filter((x) => !inGroup.has(x));
+  const p = topo(v).byId.get(port)!, d = p.dock!, u = sim.u, hostId = v.id, hostName = v.name, hostLaunched = v.launched, hostSeen = [...v.visited], group = subtree(v, p.parent === d.other ? p.id : d.other), inGroup = new Set(group), rest = v.parts.filter((x) => !inGroup.has(x));
   // In a chain, the outer record that joins this cluster to the rest must afterwards describe the part that stays.
   const outer = p.parent === d.other ? v.parts.find((x) => x.dock && x !== p && subtree(v, x.dock.other).some((y) => y.id === d.other)) : undefined;
   delete p.dock;
@@ -231,12 +234,14 @@ export function undock(sim: Sim, v: Vessel, port: string): Vessel {
   let visitor = n.parts.some((x) => x.id === d.other) ? n : v, host = visitor === n ? v : n;
   if (outer?.dock) {
     // The recorded host leaves while the visitor stays with the larger assembly: swap the two records.
-    const stay = { name: d.name, id: d.id, stages: d.stages, fuelLines: d.fuelLines };
-    Object.assign(d, { name: outer.dock.name, id: outer.dock.id, stages: outer.dock.stages, fuelLines: outer.dock.fuelLines }); Object.assign(outer.dock, stay);
+    const stay = { name: d.name, id: d.id, stages: d.stages, fuelLines: d.fuelLines, launched: d.launched, visited: d.visited, hostVisited: d.hostVisited };
+    Object.assign(d, { name: outer.dock.name, id: outer.dock.id, stages: outer.dock.stages, fuelLines: outer.dock.fuelLines, launched: outer.dock.launched, visited: outer.dock.visited, hostVisited: outer.dock.hostVisited }); Object.assign(outer.dock, stay);
     [visitor, host] = [host, visitor];
   }
   sim.touch(v); sim.touch(n);
   host.id = hostId; host.name = hostName; visitor.id = d.id; visitor.name = d.name;
+  // The visitor keeps its own history plus whatever was reached while docked.
+  host.launched = hostLaunched; host.visited = hostSeen; visitor.launched = d.launched; visitor.visited = [...new Set([...d.visited, ...hostSeen.filter((x) => !d.hostVisited.includes(x))])];
   for (const x of [host, visitor]) for (const q of x.parts) for (const c of q.crew) if (u.crew[c]) u.crew[c].vessel = x.id;
   visitor.stages = d.stages.map((s) => s.filter((id) => visitor.parts.some((x) => x.id === id))).filter((s) => s.length);
   visitor.fuelLines = d.fuelLines;

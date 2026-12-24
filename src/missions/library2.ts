@@ -4,6 +4,8 @@ import type { Sim } from '../core/sim.ts';
 import type { Vessel } from '../core/types.ts';
 import { crewOf, def, total } from '../core/vessel.ts';
 import { orbitOf } from '../core/telemetry.ts';
+import { conicOf } from '../core/planner.ts';
+import { nextEvent } from '../core/predict.ts';
 import { powerRates } from '../core/operations.ts';
 import type { Mission } from './types.ts';
 import { placeInOrbit } from './setup.ts';
@@ -43,7 +45,7 @@ export const CONTINGENCY: Mission[] = [
   {
     id: 'dead-bird', title: 'Dead Bird', tier: 4, crewed: true, budget: 60000, deadline: 20 * DAY, par: { cost: 14000, time: 2 * DAY },
     brief: 'The observatory Argus (vessel id "argus") has fallen silent in a 140 km orbit inclined 3 degrees. It has no docking port and cannot be commanded. Send crew alongside, find out what is broken, repair it by EVA so that Argus has power and radio contact again, and bring your crew home.',
-    hints: ['get_parts and get_status work on Argus from the outside.', 'crew {action:"repair", name, to_vessel, to_part} needs the vessels within 60 m and 1 m/s.', 'Engineers always succeed; pilots and scientists often do not. The roster shows professions.'],
+    hints: ['A silent vessel sends no telemetry: its faults can be seen only from within 2 km.', 'crew {action:"repair", name, to_vessel, to_part} needs the vessels within 60 m and 1 m/s.', 'Engineers always succeed; pilots and scientists often do not. The roster shows professions.'],
     setup: (s) => {
       const v = placeInOrbit(s, { name: 'Argus', parts: [{ id: 'core', part: 'probe-m' }, { id: 'scope', part: 'materials', on: 'core', at: 'top' }, { id: 'tank', part: 'tank-m-500', on: 'core', fill: 0.4 }, { id: 'panel', part: 'solar-m', on: 'tank', at: 'side', count: 2 }, { id: 'dish', part: 'ant-s', on: 'core', at: 'side' }, { id: 'relay', part: 'relay-s', on: 'tank', at: 'side', angle: 90 }] }, { id: 'argus', body: 'tellus', pe: 138e3, ap: 142e3, inc: 3, lan: (s.u.sys.seed * 41) % 360, phase: (s.u.sys.seed * 113) % 360 });
       for (const p of v.parts) { if (p.res.ec) p.res.ec = 0; if (p.id.startsWith('panel')) p.fault = 'jammed'; if (p.id === 'dish' || p.id === 'relay') p.fault = 'dead'; }
@@ -57,13 +59,17 @@ export const CONTINGENCY: Mission[] = [
   },
   {
     id: 'storm-watch', title: 'Active Sun', tier: 5, crewed: true, budget: 140000, deadline: 20 * DAY, par: { cost: 56000, time: 5 * DAY }, realism: { storms: true, lifeSupport: true },
-    brief: 'Fly crew to orbit of Luma and home while the star is highly active. A major flare is certain within the first few days; warnings come about one day ahead. Dose of 4 makes a person ill, 8 kills. Bring everyone back healthy.',
+    brief: 'Keep crew in orbit of Luma for at least 1.2 days (26000 s) without a break, then bring them home, while the star is highly active. A major flare is certain within the first few days; warnings come about one day ahead. Dose of 4 makes a person ill, 8 kills. Bring everyone back healthy.',
     hints: ['Low Tellus orbit is well protected; Luma is not. Being behind a body also shields completely.', 'A shelter part cuts dose to a quarter; attitude anti_sun with propellant or supplies aboard halves it.', 'get_environment reports active and expected flares and the current dose rate.'],
     setup: (s) => { const h = (k: string): number => hash01(s.u.sys.seed, 'storm' + k), t = (1.7 + 0.7 * h('a')) * DAY; s.u.flares = [{ start: t, end: t + (0.7 + 0.3 * h('b')) * DAY, level: 4 }]; },
     objectives: [
-      { id: 'orbit', text: 'Crew in stable orbit of Luma', points: 40, check: (s) => craft(s).some((v) => crewOf(v).length > 0 && v.visited.includes('luma:orbit')) },
-      { id: 'home', text: 'Crew recovered alive after orbiting Luma', points: 40, check: (s) => 'crew_returned:luma:orbit' in s.u.flags && lost(s) === 0 },
-      { id: 'healthy', text: 'After the flare has passed, nobody who flew had a dose of 4 or more', points: 20, check: (s) => 'home' in s.u.mission.done && !s.u.events.some((e) => e.type === 'radiation') && s.u.ut > s.u.flares[0].start },
+      { id: 'orbit', text: 'Crew in orbit of Luma for 26000 s without a break', points: 40, check: (s) => {
+        const m = s.u.mission.vars, l = s.u.sys.bodies.luma, on = craft(s).some((v) => { if (v.body !== 'luma' || v.ground || !crewOf(v).length) return false; const o = orbitOf(s.u, v); return o.pe > l.radius + 2000 && o.ap < l.soi; });
+        if (!on) { delete m.orbiting_since; return false; }
+        m.orbiting_since ??= s.u.ut; return s.u.ut - m.orbiting_since >= 26000;
+      } },
+      { id: 'home', text: 'Crew recovered alive after orbiting Luma', points: 40, check: (s) => 'orbit' in s.u.mission.done && s.u.flags['crew_returned:luma:orbit'] > s.u.mission.done.orbit && lost(s) === 0 },
+      { id: 'healthy', text: 'After the flare has passed, nobody who flew had a dose of 4 or more', points: 20, check: (s) => 'home' in s.u.mission.done && !s.u.events.some((e) => e.type === 'radiation') && s.u.ut > s.u.flares[0].end },
     ],
   },
   {
@@ -78,17 +84,23 @@ export const CONTINGENCY: Mission[] = [
   },
   {
     id: 'deflection', title: 'Incoming', tier: 6, crewed: false, budget: 120000, deadline: 40 * DAY, par: { cost: 30000, time: 12 * DAY },
-    brief: 'A 160 tonne asteroid (vessel id "bolide") is on a long ellipse around Tellus whose next periapsis lies inside the atmosphere. You have about ten days. Change its orbit so that periapsis stays above 100 km. You may grab it with a grapple and push, or strike it.',
+    brief: 'An asteroid of uncertain mass, somewhere between 160 and 400 tonnes, (vessel id "bolide") is on a long ellipse around Tellus whose next periapsis lies inside the atmosphere. You have about ten days. Change its orbit so that periapsis stays above 100 km. You may grab it with a grapple and push, or strike it.',
     hints: ['The grapple (claw) docks to the asteroid like a docking port: set_target bolide with port "rock".', 'Near apoapsis a few metres per second are enough; near periapsis it takes far more.', 'Once attached, burns and nodes move the whole assembly.', 'An impact transfers twice the momentum of the impactor.'],
-    setup: (s) => { placeInOrbit(s, { name: 'Bolide', parts: [{ id: 'rock', part: 'rock' }] }, { id: 'bolide', body: 'tellus', pe: 22e3, ap: 4.0e7, inc: 14, lan: (s.u.sys.seed * 67) % 360, phase: 105 }); },
+    setup: (s) => { placeInOrbit(s, { name: 'Bolide', parts: [{ id: 'rock', part: 'rock' }] }, { id: 'bolide', body: 'tellus', pe: 22e3, ap: 4.0e7, inc: 14, lan: (s.u.sys.seed * 67) % 360, phase: 105 });
+      // Turn the orbit until the asteroid does not meet Luma on its way in.
+      const v = s.u.vessels[0], c0 = conicOf(s.u, v), turn = (p: [number, number, number], a: number): [number, number, number] => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a), p[2]];
+      for (let k = 1; k < 24 && nextEvent(s.u.sys, conicOf(s.u, v), true).type === 'enter'; k++) { v.r = turn(c0.r, k * 0.26); v.v = turn(c0.v, k * 0.26); }
+      s.touch(v);
+      const p = v.parts[0], extra = Math.round(240 * hash01(s.u.sys.seed, 'bolide')) * 1000; p.res.ore = p.cap.ore = extra;
+      s.u.mission.vars.periapsis_ut = s.u.ut + orbitOf(s.u, v).tPe; },
     objectives: [
       { id: 'reach', text: 'A vessel comes within 300 m of the asteroid', points: 25, check: (s) => { const a = s.u.vessels.find((v) => v.id === 'bolide'); return 'docked:bolide' in s.u.flags || s.u.events.some((e) => e.type === 'impact_delivered') || (!!a && craft(s).some((v) => v.body === a.body && Math.hypot(...v.r.map((x, i) => x - a.r[i])) < 300)); } },
       { id: 'safe', text: 'The asteroid is on an orbit with periapsis above 100 km', points: 60, check: (s) => { const v = s.u.vessels.find((x) => x.parts.some((p) => p.def === 'rock')); if (!v || v.throttle > 0) return false; const o = orbitOf(s.u, v); return v.body !== 'tellus' || (o.pe - 600e3 > 100e3); } },
-      { id: 'past', text: 'The asteroid has passed its periapsis without striking Tellus', points: 15, check: (s) => 'safe' in s.u.mission.done && s.u.ut > 11 * DAY && !('rock_hit:tellus' in s.u.flags) && s.u.vessels.some((x) => x.parts.some((p) => p.def === 'rock') && orbitOf(s.u, x).pe - 600e3 > 100e3) },
+      { id: 'past', text: 'Half an hour after the original periapsis time (briefing data periapsis_ut) the asteroid is safe and Tellus was not hit', points: 15, check: (s) => 'safe' in s.u.mission.done && s.u.ut > s.u.mission.vars.periapsis_ut + 1800 && !('rock_hit:tellus' in s.u.flags) && s.u.vessels.some((x) => x.parts.some((p) => p.def === 'rock') && orbitOf(s.u, x).pe - 600e3 > 100e3) },
     ],
   },
   {
-    id: 'campaign', title: 'Space Agency', tier: 6, crewed: false, budget: 48000, deadline: 240 * DAY, par: { cost: 1e9, time: 120 * DAY }, team: true, campaign: true,
+    id: 'campaign', title: 'Space Agency', tier: 6, crewed: false, budget: 48000, deadline: 240 * DAY, par: { cost: 150000, time: 80 * DAY }, team: true, campaign: true,
     brief: 'Run a space agency for 240 days. You start with 48000 funds, basic parts and no reputation. Contracts pay on completion; missing a deadline costs funds and reputation. Running costs are 100 funds per day. Science unlocks parts. Better reputation brings larger contracts. Grow the agency.',
     hints: ['contracts {action:"list"} shows offers; accept before launching, since most count only later launches.', 'One flight can serve several contracts. Recovering hardware near the launch site returns most of its price.', 'research {action:"list"} shows what science can unlock.'],
     setup: (s) => { s.u.campaign = newCampaign(); },
@@ -102,4 +114,4 @@ export const CONTINGENCY: Mission[] = [
     ],
   },
 ];
-function bulk(s: Sim): number { for (const v of craft(s)) for (const p of v.parts) if (p.def === 'tank-l-8000' && (p.id === 'depot:bulk' || (p.id === 'bulk' && (v.id === 'depot' || v.parts.some((q) => q.dock?.id === 'depot'))))) return p.res.methalox ?? 0; return 0; }
+function bulk(s: Sim): number { for (const v of craft(s)) for (const p of v.parts) if (p.tag === 'depot' && p.def === 'tank-l-8000') return p.res.methalox ?? 0; return 0; }

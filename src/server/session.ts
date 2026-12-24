@@ -8,7 +8,7 @@ import type { Assist } from '../missions/types.ts';
 import { missionById } from '../missions/library.ts';
 import { type Report, report, track } from '../missions/score.ts';
 import { lint } from '../core/program.ts';
-import { CLASSIC, REALISTIC } from '../core/environment.ts';
+import { blind, CLASSIC, REALISTIC } from '../core/environment.ts';
 import { checkCommand, delayTo, TOOLS, ToolError } from './tools.ts';
 
 export const ROLES = ['director', 'pilot', 'navigator', 'engineer', 'scientist', 'observer'] as const;
@@ -17,7 +17,7 @@ export interface Client { name: string; role: Role; calls: number; errors: numbe
 export interface Result { ok: boolean; text: string; data?: unknown; /** PNG picture. */ image?: Buffer }
 export interface Poll { question: string; by: string; open: boolean; votes: Record<string, { vote: 'go' | 'no-go'; reason?: string }> }
 /** Tools whose effect must travel to the vessel by radio. */
-const BY_RADIO = new Set(['set_controls', 'stage', 'part_action', 'translate', 'upload_program', 'execute_node', 'autopilot', 'science', 'drive', 'transfer_resource']);
+const BY_RADIO = new Set(['set_controls', 'stage', 'part_action', 'translate', 'upload_program', 'execute_node', 'autopilot', 'science', 'drive', 'transfer_resource', 'remove_nodes']);
 export interface LogLine { n: number; tool: string; args: unknown; from: string; role: Role; ok: boolean; ut: number; hash: string; error?: string }
 
 export type RealismName = 'classic' | 'realistic';
@@ -85,8 +85,7 @@ export class Session {
   /** A hazard-free copy for rehearsal; nothing done to it reaches the mission. */
   rehearsalCopy(): Session {
     const s = new Session({ mission: 'sandbox', assist: this.sim.u.mission.assist }), u = structuredClone(this.sim.u);
-    u.realism = { ...u.realism, failures: false, storms: false }; u.flares = [];
-    for (const v of u.vessels) for (const p of v.parts) p.fate = undefined;
+    blind(u, false);
     s.sim = new Sim(u); s.wire(); s.designs = this.designs; return s;
   }
 
@@ -137,11 +136,11 @@ export class Session {
     const u = this.sim.u;
     if (!u.realism.comms || args.action === 'list') return null;
     const list = u.vessels.filter((v) => v.kind === 'craft'), v = args.vessel === undefined ? (list.length === 1 ? list[0] : undefined) : this.sim.find(String(args.vessel));
-    if (!v || v.kind !== 'craft') return null;
+    if (!v || v.kind !== 'craft' || (tool === 'remove_nodes' && v.ap?.kind !== 'node')) return null;
     const delay = delayTo(u, v);
     if (delay < 1) return null;
     checkCommand(this, v.id);
-    if (tool === 'upload_program' && args.program) { const p = typeof args.program === 'string' ? JSON.parse(args.program) : args.program, errs = lint(p, v, u.mission.assist); if (errs.length) throw new ToolError('Program rejected:\n- ' + errs.slice(0, 12).join('\n- ')); }
+    if (tool === 'upload_program' && args.program) { let p = args.program as any; try { if (typeof p === 'string') p = JSON.parse(p); } catch (e) { throw new ToolError(`The program is not valid JSON: ${(e as Error).message}`); } const errs = lint(p, v, u.mission.assist); if (errs.length) throw new ToolError('Program rejected:\n- ' + errs.slice(0, 12).join('\n- ')); }
     const at = u.ut + delay; u.uplink.push({ at, tool, args: { ...args, vessel: v.id }, vessel: v.id });
     return { queued: tool, delay_s: delay, arrives_ut: at, note: `${v.name} is ${delay.toFixed(0)} light seconds away. The command runs on arrival; advance and read the command_received or command_failed event. For events there, upload a program in advance.` };
   }

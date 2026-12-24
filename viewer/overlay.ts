@@ -4,7 +4,7 @@ import type { V3 } from '../src/core/vec.ts';
 export type Focus = { kind: 'body' | 'vessel'; id: string };
 export interface Mark {
   /** Position relative to the view origin. */ rel: V3; label?: string; sub?: string; color: string;
-  shape: 'dot' | 'ring' | 'craft' | 'up' | 'down' | 'node' | 'cross' | 'none';
+  shape: 'dot' | 'ring' | 'craft' | 'rock' | 'up' | 'down' | 'node' | 'cross' | 'none';
   /** Higher values keep their label when space is short. */ rank: number; pick?: Focus; dim?: boolean;
   /** Pixels the label is pushed right of the anchor. */ gap?: number;
 }
@@ -65,6 +65,7 @@ export class Overlay {
       case 'dot': g.arc(x, y, 3, 0, 7); g.fill(); break;
       case 'ring': g.arc(x, y, 6, 0, 7); g.stroke(); break;
       case 'craft': g.moveTo(x, y - 6); g.lineTo(x + 5, y + 5); g.lineTo(x, y + 2); g.lineTo(x - 5, y + 5); g.closePath(); g.fill(); break;
+      case 'rock': g.moveTo(x - 6, y - 1); g.lineTo(x - 2, y - 6); g.lineTo(x + 4, y - 5); g.lineTo(x + 6, y + 1); g.lineTo(x + 2, y + 6); g.lineTo(x - 4, y + 4); g.closePath(); g.fill(); break;
       case 'up': g.moveTo(x, y - 6); g.lineTo(x + 5, y + 3); g.lineTo(x - 5, y + 3); g.closePath(); g.stroke(); break;
       case 'down': g.moveTo(x, y + 6); g.lineTo(x + 5, y - 3); g.lineTo(x - 5, y - 3); g.closePath(); g.stroke(); break;
       case 'node': g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.stroke(); g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); break;

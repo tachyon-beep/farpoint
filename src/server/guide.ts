@@ -1,3 +1,4 @@
+import { PARTS } from '../core/parts.ts';
 import { makeSystem } from '../core/bodies.ts';
 import { ACTIONS } from '../core/program.ts';
 import { FUNCTIONS } from '../core/expr.ts';
@@ -16,7 +17,7 @@ Assist levels: manual = controls, programs, node prediction. standard = also exe
 Uncrewed vessels accept commands only with a radio link and electric charge. Uploaded programs, node burns and autopilots continue without a link.
 advance stops early on: landing, SOI change, atmosphere entry, docking, program or burn completion, failures, losses, power-out, missed nodes, mission completion. Staging, signal loss and orbit notices are only reported. Read the returned reason and events.
 A mission is classic or realistic (see get_briefing). Realistic adds failures, weather, life support, radiation, load and engine limits and signal delay: read get_guide hazards and crew.
-simulate rehearses tool calls on a copy; view_image returns pictures.
+simulate rehearses up to 12 tool calls on a copy, 12 times per mission; random failures and flares are not included. view_image returns pictures.
 Topics: hazards, crew, campaign, overview, design, flight, programs, navigation, entry_landing, docking, comms_power, science, scoring. Crew movement is under docking.`,
   design: () => `DESIGN FORMAT (JSON object):
 {"name":"Demo","parts":[
@@ -54,7 +55,7 @@ Launching east uses the planet's 175 m/s rotation.`,
  "triggers":[{"when":"altitude > 60000","do":["solar_open"]}]}
 upload_program and set_controls cancel a node burn or autopilot in progress; execute_node ends a running program, so arm burns after uploading or use the execute_node action inside the program.
 Phases run in order; a phase ends when 'until' is true. Fields left out keep their last value. autostage drops spent stages while a later stage still has an engine.
-Triggers are checked every tick; repeat:true allows refiring. The last phase needs no 'until' (it then holds).
+Triggers are checked every tick; repeat:true allows refiring. The last phase needs no 'until' (it then holds). When a program ends, throttle and attitude stay as they were.
 VARIABLES: ${Object.entries(VARS).map(([k, v]) => `${k} (${v[0]})`).join('; ')}.
 FUNCTIONS: ${FUNCTIONS.join(', ')}. interp(x, x1,y1, x2,y2, ...) is a lookup table. Operators: + - * / % ^ < <= > >= == != && || ! and cond ? a : b.
 ACTIONS: ${Object.entries(ACTIONS).map(([k, v]) => `${k} (${v})`).join('; ')}.
@@ -65,7 +66,7 @@ TRANSFER TO A PLANET: from low orbit, plan_transfer finds windows and the ejecti
 RETURN: from orbit of a moon, plan_transfer {target:'tellus', periapsis:30000}.
 Vis-viva: v^2 = mu(2/r - 1/a). Hohmann time: pi*sqrt(a^3/mu). Change planes where speed is lowest. Raise or lower an apsis by burning at the opposite one.
 From low Tellus orbit: Luma about 850-890 m/s, Pip about 930, Rusk about 1050, Veil about 1050, escape about 950.`,
-  entry_landing: () => `ENTRY AT TELLUS: periapsis 25-40 km; drop everything below the heat shield; hold surface_retrograde so the shield leads; arm parachutes. Then advance until landed == 1. Parachutes stay packed above 450 m/s (drogues 900) or their dynamic-pressure limit, open partially, then fully 1000 m above ground (drogues 2500 m).
+  entry_landing: () => `ENTRY AT TELLUS: periapsis 25-40 km; drop everything below the heat shield; hold surface_retrograde so the shield leads; arm parachutes. Then advance until landed == 1. Parachutes stay packed above 350 m/s (drogues 900) or their dynamic-pressure limit, open partially, then fully 1000 m above ground (drogues 2500 m).
 WHERE IT LANDS: from an 85-90 km orbit, a burn to a 28 km periapsis lands about 130-140 degrees of longitude downrange with a bare capsule. predict_landing {after_nodes:true} (standard assist) rehearses the entry with drag before you commit.
 A crewed capsule without a shield does not survive orbital entry. Deployed solar panels tear off above 3 kPa.
 LANDING SITES: get_body {body, latitude, longitude, range} lists the gentlest spots. A tidally locked moon always shows its longitude_facing_parent side; only that half has direct contact.
@@ -76,25 +77,25 @@ AIRLESS LANDING: lower periapsis so the path meets the ground, hold surface_retr
  {"name":"final","attitude":"surface_retrograde","throttle":"clamp((gravity + (-vertical_speed - clamp(agl*0.13,1,12))*1.4)/(max_thrust/mass),0,1)","until":"landed == 1"},
  {"name":"stop","throttle":0}]}
 Touchdown limits: legs 10-13 m/s vertical, bare engines and tanks 6-7 m/s. Tipping depends on leg spread, slope and sideways speed.`,
-  docking: () => `RENDEZVOUS: 1. Launch time matters little for co-planar targets; for inclined ones launch near the target plane or use plan_maneuver match_plane. 2. set_target {target, port}. 3. plan_rendezvous, execute_node. 4. Near closest approach set attitude target_retrograde and thrust until target_speed is near 0 (autopilot match does this at full assist). 5. Close in legs of a few m/s, cancelling again, until within ~100 m.
+  docking: () => `RENDEZVOUS: 1. Launch time matters little for co-planar targets. For inclined ones set_target on the pad: get_status then gives launch_into_plane times and headings; or fix the plane later with plan_maneuver match_plane. 2. set_target {target, port}. 3. plan_rendezvous (within limits the arrival time), execute_node; get_status shows target.closest_approach. 4. Near closest approach set attitude target_retrograde and thrust until target_speed is near 0 (autopilot match does this at full assist). 5. Close in legs of a few m/s, cancelling again, until within ~100 m.
 ASTEROIDS: a claw part docks to an asteroid (port "rock"); afterwards burns move both.
 DOCKING: rcs on, attitude 'dock' (turns your free port to face the target port). get_status then shows, in your vessel axes, port_offset (target port relative to yours: positive forward = ahead, positive right = to your right) and my_velocity_relative. distance_along_port_axis is negative when you are behind the port: go around the target first, keeping your distance.
 translate {forward, right, up} changes velocity by that many m/s; it is queued, takes (dv x mass / RCS thrust) seconds of advance, and a new call replaces the old one. Line up at 20-30 m (offset right and up near 0), then close at 0.2-0.5 m/s.
-A program can do the final approach: {"phases":[{"attitude":"dock","until":"port_forward < 0.1"}],"triggers":[{"when":"pointing_error < 3","repeat":true,"do":["translate:clamp(0.05*port_forward,0.2,1)*(abs(port_right)+abs(port_up)<1?1:0)-rel_forward;clamp(0.08*port_right,-1,1)-rel_right;clamp(0.08*port_up,-1,1)-rel_up"]}]}
+A program can do the final approach: {"phases":[{"name":"turn","throttle":0,"attitude":"dock","until":"pointing_error < 2"},{"name":"close","attitude":"dock","until":"port_forward < 0.1"}],"triggers":[{"when":"pointing_error < 3","repeat":true,"do":["translate:clamp(0.05*port_forward,0.2,1)*(abs(port_right)+abs(port_up)<1?1:0)-rel_forward;clamp(0.08*port_right,-1,1)-rel_right;clamp(0.08*port_up,-1,1)-rel_up"]}]}
 Capture is automatic within 0.7 m, 18 deg and 0.8 m/s. Hull contact above 4 m/s destroys both vessels.
-AFTER DOCKING both are one vessel: the heavier one keeps its id and the visitor's part ids gain the prefix "<its id>:" if they would clash. Targets are cleared.
+AFTER DOCKING both are one vessel: the heavier one keeps its id (never an asteroid) and the visitor's part ids gain the prefix "<its id>:" if they would clash. Targets are cleared.
 CREW: crew {action:"transfer", name, to_part:"<part id>"} within one vessel, or to_vessel for EVA between vessels within 200 m and 2 m/s. crew {action:"roster"} lists everyone; get_parts shows seats.
 UNDOCK: part_action {action:"undock", part:"<port>"}. Ids and names from before docking return.`,
   comms_power: () => `LINK RANGE is sqrt(powerA*powerB). Ground network power 2.5e11 covers all of Tellus. Built-in radio 5e3 (35,000 km); ant-s 5e5 (350,000 km); ant-m 5e9 (35 million km); ant-l 1e11 (158 million km); relay-s 2e9; relay-l 1e11. Bodies block line of sight. Relay antennas forward other vessels. predict_link (standard assist) lists contact windows for a vessel or landing site. Dishes marked deployable must be deployed (part_action antennas).
 POWER: reaction wheels use about 0.04 ec/s per kN m in use. Solar output falls with distance squared and in shadow. An uncrewed vessel with no charge is dead until sunlight recharges it.`,
-  science: () => `Science value = base x body multiplier x situation (landed 1.2, splashed 1, flying 0.7-0.9, space low 1, space high 1.3) x unclaimed fraction. Landed on Tellus counts 30%. Body multipliers: ${SCIENCE}.
-Experiments: ${Object.entries(EXPERIMENTS).map(([k, e]) => `${k} base ${e.base}, transmit ${e.tx * 100}%${e.single ? ', single use' : ''}, works ${e.where.join('/')}${e.air ? ' with atmosphere' : ''}`).join('; ')}.
+  science: () => `Science value = base x body multiplier x situation (landed 1.2, splashed 1, flying 0.7-0.9, space low 1, space high 1.3; high begins at 0.45 body radii, on Tellus 270 km) x unclaimed fraction. Landed on Tellus counts 30%. Body multipliers: ${SCIENCE}.
+Experiments (carried by): ${Object.entries(EXPERIMENTS).map(([k, e]) => `${k} (${Object.entries(PARTS).filter(([, p]) => p.exp === k).map(([id]) => id).join('/') || 'crew'}) base ${e.base}, transmit ${e.tx * 100}%${e.single ? ', single use' : ''}, works ${e.where.join('/')}${e.air ? ' with atmosphere' : ''}`).join('; ')}.
 Instruments run with science {action:'run'}. crew_report, eva_report and sample are made by crew with the crew tool. Transmit with science {action:'transmit'}; full value needs recovery on Tellus.`,
   hazards: () => `HAZARDS apply when realism is 'realistic', or when a mission forces some of them (get_briefing shows which).
-FAILURES: engines may shut down or drop to 60% thrust during a burn; antennas, panels, wheels, instruments and parachutes may fail with time; tanks may leak (watch the propellant figures). An 'anomaly' event stops advance. check_design estimates reliability. Mitigate with redundancy, launch {quality:'high'} (+40% cost, a quarter of the risk), part_action reset (one try, about 1 in 3, for electrical parts) or EVA repair.
+FAILURES: engines may shut down or drop to 60% thrust during a burn; antennas, panels, wheels, instruments and parachutes may fail with time; tanks may leak (watch the propellant figures). An 'anomaly' event stops advance. check_design estimates reliability. Rehearsals and predict_landing leave failures out. Mitigate with redundancy, launch {quality:'high'} (+40% cost, about a third of the risk), part_action reset (one try, about 1 in 3, for electrical parts) or EVA repair.
 WEATHER: winds change over hours, with a jet near 11 km that can exceed 60 m/s. get_environment forecasts 8 hours; waiting on the pad is free. Wind adds angle of attack and pushes parachutes sideways.
-LOADS: slender vehicles break when dynamic pressure x angle of attack exceeds load_limit_kPa_deg (get_environment with vessel). Keep angle_of_attack small above 20 kPa. Above 9 g strain accumulates: crew black out, then die.
-ENGINES: limited ignitions (list_parts by id shows them), a throttle floor (any lower non-zero setting becomes the floor), 1-2% thrust scatter. On low-gravity moons the floor may exceed weight: pulse the engine or use a small one. Hydrogen boils off 0.4% per day.
+LOADS: slender vehicles break when dynamic pressure x angle of attack exceeds load_limit_kPa_deg (get_environment with vessel). Keep angle_of_attack small above 20 kPa. Above 9 g strain grows by (g-9)^2 per second: about 600 blacks out the crew for 90 s, 4000 kills. g_force is the load now. Several parachutes on a light capsule open hard: arm them one at a time.
+ENGINES: limited ignitions (list_parts {parts:["eng-loft"]} shows them), a throttle floor (any lower non-zero setting becomes the floor), 1-2% thrust scatter. On low-gravity moons the floor may exceed weight: pulse the engine or use a small one. Hydrogen boils off 0.4% per day.
 RADIO: commands to uncrewed vessels at least 1 light second away are queued and run on arrival; the reply says when, and command_received or command_failed follows. Upload programs ahead of time-critical events. Fast atmospheric entry blacks out the link.
 SOLAR FLARES: announced a day ahead; they halve radio range and irradiate crew.`,
   crew: () => `PROFESSIONS (crew roster): engineers always succeed at repairs, others about 40% and only once per part; a healthy scientist aboard adds 25% to science.

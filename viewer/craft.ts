@@ -3,7 +3,7 @@ import { type V3, clamp } from '../src/core/vec.ts';
 import type { PartView, VesselView } from '../src/server/contract.ts';
 
 const LOG_V = '#include <common>\n#include <logdepthbuf_pars_vertex>\n', LOG_F = '#include <common>\n#include <logdepthbuf_pars_fragment>\n';
-const HULL = 0xe4e6e8, DARK = 0x2b2f35, STEEL = 0x8b939c, FOIL = 0xb8893a, ORANGE = 0xc7682c;
+const HULL = 0xe4e6e8, DARK = 0x2b2f35, STEEL = 0x8b939c, FOIL = 0xb8893a, ORANGE = 0xc7682c, FAULTY = new THREE.Color(0xb8281c);
 
 type Mat = THREE.MeshStandardMaterial;
 const mat = (color: number, metalness = 0.15, roughness = 0.6): Mat => new THREE.MeshStandardMaterial({ color, metalness, roughness });
@@ -59,6 +59,19 @@ class Jet {
 // ---- Parts -------------------------------------------------------------------------------
 
 interface Built { group: THREE.Group; mats: Mat[]; engine?: { r: number; z: number } }
+
+/** Lumpy boulder; the shape is fixed so it looks the same on every visit. */
+function boulder(r: number, m: THREE.Material): THREE.Mesh {
+  const g = new THREE.IcosahedronGeometry(r, 9), q = g.attributes.position, v = new THREE.Vector3();
+  const lump = (x: number, y: number, z: number): number => Math.sin(x * 2.1 + 1.3 * Math.sin(y * 1.7 + 0.4)) * Math.cos(z * 2.4 + 0.9 * Math.sin(x * 1.9));
+  for (let i = 0; i < q.count; i++) {
+    v.fromBufferAttribute(q, i).normalize();
+    const { x, y, z } = v, k = 0.92 + 0.1 * lump(x, y, z) + 0.05 * lump(y * 2.7 + 2, z * 2.7, x * 2.7) + 0.025 * lump(z * 6.3, x * 6.3 + 4, y * 6.3);
+    v.multiplyScalar(r * k); q.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, m);
+}
 
 function buildPart(p: PartView): Built {
   const g = new THREE.Group(), mats: Mat[] = [], r = p.d / 2, h = p.h;
@@ -154,6 +167,7 @@ function buildPart(p: PartView): Built {
       g.add(dish, p.radial ? strut([-r, 0], [-r * 0.4, 0], 0.06, M(DARK)) : at(tube(0.05, 0.08, h / 2, M(DARK), 8), 0, 0, -h / 4)); break;
     }
     case 'structure': {
+      if (p.def === 'rock') { const m = M(0x7d7064, 0, 1); m.flatShading = true; g.add(boulder(r, m)); break; }
       if (p.def === 'truss') {
         const m = M(STEEL, 0.5, 0.5), k = r * 0.65;
         for (const [x, y] of [[k, k], [k, -k], [-k, k], [-k, -k]]) g.add(at(box(0.05, 0.05, h, m), x, y, 0));
@@ -165,8 +179,27 @@ function buildPart(p: PartView): Built {
       if (p.def.startsWith('dec')) g.add(tube(r * 1.012, r * 1.012, h * 0.35, M(0xc9a13b)));
       break;
     }
-    case 'docking': g.add(tube(r * 0.82, r, h, M(0x767e87, 0.6, 0.4)), at(tube(r * 0.55, r * 0.6, h * 0.3, M(DARK)), 0, 0, h * 0.42)); break;
+    case 'docking': if (p.def === 'claw') {
+      const m = M(STEEL, 0.6, 0.4), dark = M(DARK);
+      g.add(at(tube(r * 0.75, r, h * 0.45, M(0xc9a13b)), 0, 0, -h * 0.27), at(tube(r * 0.4, r * 0.5, h * 0.3, dark), 0, 0, h * 0.05));
+      for (let i = 0; i < 4; i++) { const f = new THREE.Group(); f.rotation.z = (i + 0.5) * Math.PI / 2; f.add(strut([r * 0.6, -h * 0.1], [r * 0.95, h * 0.22], 0.09, m), strut([r * 0.95, h * 0.22], [r * 0.55, h * 0.58], 0.07, dark)); g.add(f); }
+      break;
+    }
+    g.add(tube(r * 0.82, r, h, M(0x767e87, 0.6, 0.4)), at(tube(r * 0.55, r * 0.6, h * 0.3, M(DARK)), 0, 0, h * 0.42)); break;
+    case 'crew': {
+      if (p.radial) { g.add(box(p.d, p.d, h, M(0xd8d2c0)), box(p.d * 1.03, p.d * 0.22, h * 1.02, M(0x4e7d5a)), at(box(p.d * 1.03, p.d * 1.03, 0.04, M(DARK)), 0, 0, 0)); break; }
+      const band = (z: number, w: number, c: number): void => { g.add(at(tube(r * 1.012, r * 1.012, w, M(c)), 0, 0, z)); };
+      if (p.def === 'shelter') { g.add(tube(r, r, h, M(FOIL, 0.65, 0.4), 16)); band(0, h * 0.28, DARK); band(0, h * 0.1, 0xe0b52e); break; }
+      if (p.def === 'recycler') {
+        g.add(tube(r * 0.86, r * 0.86, h, M(DARK)), at(tube(r, r, h * 0.16, M(STEEL, 0.5, 0.4)), 0, 0, h * 0.42), at(tube(r, r, h * 0.16, M(STEEL, 0.5, 0.4)), 0, 0, -h * 0.42));
+        const pipe = M(0x6fae8a, 0.3, 0.5);
+        for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; g.add(at(tube(r * 0.1, r * 0.1, h * 0.7, pipe, 10), Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9, 0)); }
+        break;
+      }
+      g.add(tube(r, r, h, M(0xd8d2c0))); band(h * 0.3, h * 0.14, 0x4e7d5a); band(-h * 0.3, h * 0.14, 0x4e7d5a); break;
+    }
     default: {
+      if (p.def === 'scanner') { g.add(at(box(p.d * 0.5, p.d * 0.8, h * 0.8, M(0xcfd6dc)), -r * 0.45, 0, 0), at(box(0.05, p.d * 1.5, h * 0.9, M(FOIL, 0.7, 0.35)), r * 0.35, 0, 0), strut([-r * 0.2, 0], [r * 0.35, 0], 0.08, M(DARK))); break; }
       if (p.def === 'drill' && p.radial) { g.add(at(box(p.d * 0.5, p.d * 0.5, h * 0.7, M(0xb9953a)), -r * 0.4, 0, h * 0.12), at(tube(0.12, 0.02, h * 0.7, M(STEEL, 0.7, 0.3), 10), p.dep ? r * 0.4 : -r * 0.2, 0, p.dep ? -h * 0.75 : -h * 0.25)); break; }
       g.add(p.radial ? box(p.d * 0.9, p.d * 0.9, h, M(p.cat === 'science' ? 0xcfd6dc : 0x868e97)) : tube(top, r, h, M(p.cat === 'industry' ? 0x9b7b3a : 0xaeb5bc)));
     }
@@ -237,7 +270,12 @@ export class Craft {
     this.span = Math.max(this.top - this.bottom, this.radius * 2);
     for (const p of v.parts) {
       const b = this.parts.get(p.id)!, k = clamp((p.heat - 0.4) / 0.6, 0, 1);
-      for (const m of b.mats) m.emissive.setRGB(k * 1.2, k * k * 0.5, k * k * k * 0.15);
+      // Failed parts are painted dull red, with a little glow so they still show at night.
+      for (const m of b.mats) {
+        const base: THREE.Color = m.userData.base ??= m.color.clone();
+        m.color.copy(base); if (p.fault) m.color.lerp(FAULTY, 0.8);
+        m.emissive.setRGB(k * 1.2 + (p.fault ? 0.1 : 0), k * k * 0.5, k * k * k * 0.15);
+      }
     }
     for (const j of this.jets) j.p = v.parts.find((p) => p.id === j.p.id) ?? j.p;
   }

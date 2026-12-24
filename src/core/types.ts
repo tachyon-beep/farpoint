@@ -10,7 +10,7 @@ import type { MissionState } from '../missions/types.ts';
 export interface ScienceData { subject: string; title: string; value: number; exp: string }
 
 export interface VPart {
-  id: string; def: string; parent: string | null;
+  id: string; def: string; parent: string | null; /** Vessel this part was supplied with, for mission bookkeeping. */ tag?: string;
   at: 'root' | 'top' | 'bottom' | 'side';
   /** Centre in the vessel frame; +Z is the nose. */ pos: V3;
   /** Azimuth of a side-mounted part, radians. */ az: number;
@@ -21,7 +21,7 @@ export interface VPart {
   /** 0 stowed, 1 deployed (parachute: semi-open), 2 parachute fully open, 3 parachute cut. */ dep: number;
   /** Thrust limit; for a fully open parachute, how far the canopy has filled. */ limit: number; crew: string[]; data: ScienceData[]; used: boolean;
   /** Present on the surviving port of a docked pair. */
-  dock?: { other: string; name: string; id: string; stages: string[][]; fuelLines: [string, string][]; kind: Vessel['kind'] };
+  dock?: { other: string; name: string; id: string; stages: string[][]; fuelLines: [string, string][]; kind: Vessel['kind']; launched: number | null; visited: string[]; /** Places the host had reached when they docked. */ hostVisited: string[] };
   /** Port will not capture before this time. */ cool?: number;
   /** Failure already decided but not yet shown; never reported to callers. */ fate?: { fault: Fault; ut?: number; burn?: number };
   fault?: Fault; /** Leak already announced. */ told?: boolean; /** Remote resets attempted. */ tries?: number;
@@ -53,11 +53,13 @@ export interface Vessel extends Craft {
   drive: { lat: number; lon: number; speed: number } | null;
   stats: { dv: number; maxQ: number; maxG: number; maxAlt: number; maxTemp: number };
   visited: string[];
+  /** Load felt now, g. */
+  g?: number;
   /** Accumulated g strain and the end of any crew blackout. */ strain?: number; blackout?: number;
 }
 
 export interface SimEvent { ut: number; vessel?: string; type: string; msg: string; critical?: boolean }
-export interface CrewMember { name: string; status: 'aboard' | 'available' | 'lost' | 'recovered'; vessel?: string; /** Places reached aboard earlier vessels. */ been?: string[]; role: Role; /** Radiation dose; seconds without supplies. */ dose?: number; hungry?: number }
+export interface CrewMember { name: string; status: 'aboard' | 'available' | 'lost' | 'recovered'; vessel?: string; /** Places reached since leaving home, with the time last there. */ been?: Record<string, number>; role: Role; /** Radiation dose; seconds without supplies. */ dose?: number; hungry?: number }
 export type Role = 'pilot' | 'engineer' | 'scientist';
 /** A command on its way to a distant vessel. */
 export interface Uplink { at: number; tool: string; args: Record<string, unknown>; vessel: string }
@@ -69,5 +71,5 @@ export interface Universe {
   spent: number; recovered: number; propellant: number; launches: number; flags: Record<string, number>;
   mission: MissionState;
   realism: Realism; /** Flares set by the mission. */ flares: Flare[]; uplink: Uplink[]; campaign?: Campaign;
-  recoveries: { ut: number; vessel: string; crew: string[]; visited: string[]; launched: number }[];
+  recoveries: { ut: number; vessel: string; crew: string[]; visited: string[]; launched: number; been: Record<string, Record<string, number>> }[];
 }

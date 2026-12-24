@@ -5,7 +5,7 @@ import type { Universe, Vessel, VPart, ScienceData } from './types.ts';
 import { capacity, crewOf, def, draw, store, total } from './vessel.ts';
 import { altitude, bodyOf } from './telemetry.ts';
 import type { Sim } from './sim.ts';
-import { activeFlare, dustFactor } from './environment.ts';
+import { blind, activeFlare, dustFactor } from './environment.ts';
 import { fit, plasma } from './hazards.ts';
 
 // ---- Power -------------------------------------------------------------------
@@ -83,13 +83,13 @@ export function comms(sim: Sim): void {
   const fade = activeFlare(u) ? 0.5 : 1, how = craft.map(() => ''), queue: number[] = [];
   craft.forEach((v, i) => {
     const R = Math.sqrt(antennaPower(v, false) * GROUND) * fade;
-    if (plasma(u, v)) return;
+    if (plasma(u, v) || v.dead) return;
     if (len(sub(at[i], home)) < R && clear(at[i], home, u.sys.home)) { how[i] = 'direct'; if (!v.dead && antennaPower(v, true)) queue.push(i); }
   });
   while (queue.length) {
     const k = queue.shift()!, pw = antennaPower(craft[k], true);
     craft.forEach((v, i) => {
-      if (how[i] || len(sub(at[i], at[k])) > Math.sqrt(antennaPower(v, false) * pw) * fade || plasma(u, v) || !clear(at[i], at[k])) return;
+      if (how[i] || len(sub(at[i], at[k])) > Math.sqrt(antennaPower(v, false) * pw) * fade || plasma(u, v) || v.dead || !clear(at[i], at[k])) return;
       how[i] = `relay ${craft[k].name}`;
       if (!v.dead && antennaPower(v, true)) queue.push(i);
     });
@@ -109,6 +109,7 @@ export interface LinkWindow { from: number; to: number; via: string; sunlit: num
 export function forecast(sim: Sim, v: Vessel, span: number, site?: { body: string; lat: number; lon: number }): { windows: LinkWindow[]; until: number; contact: number } {
   const u = structuredClone(sim.u), me = u.vessels.find((x) => x.id === v.id)!, t0 = u.ut, all = u.vessels.filter((x) => x.kind === 'craft'), quiet = { u, event: () => undefined } as unknown as Sim;
   if (site) { const b = u.sys.bodies[site.body], dir = latLonDir(site.lat, site.lon); me.body = site.body; me.ground = { dir, rad: b.radius + surfaceHeight(b, dir) + 2, q: [0, 0, 0, 1], splash: false, tipped: false }; }
+  blind(u);
   const start = new Map(all.map((x) => [x.id, { r: x.r, v: x.v }]));
   let end = t0 + span;
   for (const x of all) if (!x.ground) end = Math.min(end, sim.horizon(x));
@@ -212,7 +213,7 @@ export function moveCrew(sim: Sim, from: Vessel, name: string, to: Vessel, part?
     const gap = from.body === to.body ? len(sub(to.r, from.r)) : Infinity, rel = len(sub(to.v, from.v));
     if (gap > 200 || (rel > 2 && !(from.ground && to.ground))) throw new Error(`EVA transfer needs the vessels within 200 m and 2 m/s; they are ${gap < 1e7 ? gap.toFixed(0) + ' m' : 'far'} apart at ${rel.toFixed(1)} m/s.`);
   }
-  seatOf.crew = seatOf.crew.filter((c) => c !== name); free.crew.push(name); u.crew[name] = { ...u.crew[name], status: 'aboard', vessel: to.id, been: [...new Set([...(u.crew[name].been ?? []), ...from.visited])] };
+  seatOf.crew = seatOf.crew.filter((c) => c !== name); free.crew.push(name); u.crew[name] = { ...u.crew[name], status: 'aboard', vessel: to.id };
   // Samples travel with the crew member.
   if (from !== to) { free.data.push(...seatOf.data.filter((d) => !free.data.some((x) => x.subject === d.subject))); seatOf.data = []; }
   sim.touch(from); sim.touch(to);
@@ -227,12 +228,12 @@ export function recover(sim: Sim, v: Vessel): string {
   const dir = norm(toFixed(b, v.r, u.ut)), arc = Math.acos(clamp(dir[0], -1, 1)) * b.radius, k = clamp(0.98 - arc / 2.2e6, 0.1, 0.98), refund = v.parts.reduce((s, p) => s + def(p).cost, 0) * k;
   let sci = 0;
   for (const p of v.parts) for (const d of p.data) sci += credit(sim, d, 1, 'returned');
-  const crew = crewOf(v), been = new Set([...v.visited, ...crew.flatMap((c) => u.crew[c].been ?? [])]);
+  const crew = crewOf(v), been = Object.fromEntries(crew.map((c) => [c, u.crew[c].been ?? {}]));
   for (const c of crew) u.crew[c] = { name: c, role: u.crew[c].role, status: 'recovered' };
-  if (v.launched !== null) u.recoveries.push({ ut: u.ut, vessel: v.id, crew, visited: [...been], launched: v.launched });
+  if (v.launched !== null) u.recoveries.push({ ut: u.ut, vessel: v.id, crew, visited: [...v.visited], launched: v.launched, been });
   u.recovered += refund; u.flags[`recovered:${v.id}`] = u.ut;
   if (v.launched !== null) for (const x of v.visited) u.flags[`returned:${x}`] = u.ut;
-  if (crew.length && v.launched !== null) for (const x of been) u.flags[`crew_returned:${x}`] = u.ut;
+  if (crew.length && v.launched !== null) for (const x of Object.values(been).flatMap((l) => Object.keys(l))) u.flags[`crew_returned:${x}`] = u.ut;
   sim.remove(v);
   const msg = `Recovered ${v.name}: ${refund.toFixed(0)} funds, ${sci.toFixed(1)} science${crew.length ? ', crew ' + crew.join(', ') + ' safe' : ''}.`;
   sim.event(v, 'recovered', msg, true);

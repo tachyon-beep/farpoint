@@ -46,7 +46,7 @@ export function aero(v: Vessel, mp: MassProps, flow: V3, speed: number, a: Air):
   torque = add(torque, [k * v.w[0], k * v.w[1], k * 0.05 * v.w[2]]);
   for (const c of t.chutes) {
     if (c.dep !== 1 && c.dep !== 2) continue;
-    const ch = def(c).chute!, s = c.dep === 2 ? ch.semi + (ch.full - ch.semi) * c.limit * c.limit : ch.semi;
+    const ch = def(c).chute!, s = c.dep === 2 ? ch.semi + (ch.full - ch.semi) * c.limit * c.limit : ch.semi * c.limit;
     cda += s;
     torque = add(torque, cross(sub(c.pos, mp.com), scale(u, -q * s * 0.2)));
     // The canopy damps swinging.
@@ -139,13 +139,14 @@ export function tick(u: Universe, v: Vessel, dt: number): TickResult {
   if (wm > 1e-9) v.q = qnorm(qmul(v.q, (() => { const h = (wm * dt) / 2, s = Math.sin(h) / wm; return [v.w[0] * s, v.w[1] * s, v.w[2] * s, Math.cos(h)]; })()));
   // Loads and records.
   res.accel = (Math.abs(ft) / mp.m + dragA + len(bodyF) / mp.m) / G0;
+  v.g = res.accel;
   v.stats.dv += (Math.abs(ft) / mp.m) * dt;
   v.stats.maxQ = Math.max(v.stats.maxQ, q); v.stats.maxG = Math.max(v.stats.maxG, res.accel); v.stats.maxAlt = Math.max(v.stats.maxAlt, alt);
   heat(v, a, speed, qrot(inv, rel), dt, res);
   for (const c of t.chutes) {
     const ch = def(c).chute!;
     if (c.dep === 1 || c.dep === 2) {
-      if (c.dep === 2 && c.limit < 1) c.limit = Math.min(1, c.limit + dt / 5);
+      if (c.limit < 1) c.limit = Math.min(1, c.limit + dt / 5);
       if (q > ch.maxQ * (c.dep === 2 ? 0.4 : 1.3)) { c.dep = 3; v.rev++; res.ripped.push(c.id); }
     }
   }

@@ -5,7 +5,7 @@ import { newVessel } from '../core/structure.ts';
 import { assignFates } from '../core/hazards.ts';
 import type { Sim } from '../core/sim.ts';
 import type { Vessel } from '../core/types.ts';
-import { def, massProps } from '../core/vessel.ts';
+import { def, massProps, reach } from '../core/vessel.ts';
 
 /** Places a finished vessel directly into orbit. Altitudes in m, angles in degrees. */
 export function placeInOrbit(s: Sim, d: Design, o: { body: string; pe: number; ap: number; inc?: number; lan?: number; phase?: number; crew?: string[]; id: string }): Vessel {
@@ -18,6 +18,8 @@ export function placeInOrbit(s: Sim, d: Design, o: { body: string; pe: number; a
   for (const p of v.parts) if (def(p).deploys && (def(p).solar || def(p).antenna)) p.dep = 1;
   let i = 0;
   for (const p of v.parts) for (let k = 0; k < (def(p).crew ?? 0) && i < (o.crew?.length ?? 0); k++, i++) { const n = o.crew![i]; p.crew.push(n); u.crew[n] = { ...u.crew[n], status: 'aboard', vessel: v.id }; }
+  for (const p of v.parts) p.tag = o.id;
+  for (const x of v.visited) reach(u, v, x);
   u.vessels.push(v);
   return v;
 }
