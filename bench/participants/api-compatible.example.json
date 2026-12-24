@@ -1,0 +1,15 @@
+{
+  "id": "other",
+  "kind": "api",
+  "provider": "openai-chat",
+  "baseUrl": "http://localhost:8000/v1",
+  "model": "MODEL-ID",
+  "maxTokens": 25000,
+  "note": "Any server with the Chat Completions format. Fill in model and prices (dollars per million tokens); 0 for a model of your own. keyVariable null if it needs no key.",
+  "prices": {
+    "input": null,
+    "cachedInput": null,
+    "cacheWrite": null,
+    "output": null
+  }
+}

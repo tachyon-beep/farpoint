@@ -47,7 +47,7 @@ interface Asked {
   body: string;
   key: string;
 }
-/** A model server in both formats. The answer is a tool call, plain text for null, or a status code. */
+/** A model server in each format. The answer is a tool call, plain text for null, or a status code. */
 const model = async (answer: (q: Asked) => Step | null | number): Promise<{ url: string; asked: number }> => {
   const out = { url: '', asked: 0 };
   const srv = createServer((req, res) => {
@@ -56,9 +56,12 @@ const model = async (answer: (q: Asked) => Step | null | number): Promise<{ url:
       .on('data', (d) => (body += d))
       .on('end', () => {
         out.asked++;
-        const anth = req.url!.includes('messages'),
+        const anth = req.url!.includes('/messages'),
+          sent = JSON.parse(body),
           key = String(req.headers['x-api-key'] ?? req.headers.authorization),
-          turn = JSON.parse(body).messages.filter((m: { role: string }) => m.role === 'assistant').length,
+          turn = (sent.messages ?? sent.input).filter(
+            (m: { role?: string; type?: string }) => m.role === 'assistant' || m.type === 'function_call',
+          ).length,
           a = answer({ turn, body, key });
         res.setHeader('content-type', 'application/json');
         if (typeof a === 'number') {
@@ -72,20 +75,32 @@ const model = async (answer: (q: Asked) => Step | null | number): Promise<{ url:
                   content: a ? [{ type: 'tool_use', id: `t${turn}`, name: a[0], input: a[1] }] : [{ type: 'text', text: 'standing by' }],
                   usage: { input_tokens: 100, cache_read_input_tokens: 8000, cache_creation_input_tokens: 400, output_tokens: 50 },
                 }
-              : {
-                  choices: [
-                    {
-                      message: {
-                        role: 'assistant',
-                        content: a ? null : 'standing by',
-                        tool_calls: a
-                          ? [{ id: `t${turn}`, type: 'function', function: { name: a[0], arguments: JSON.stringify(a[1]) } }]
-                          : undefined,
-                      },
+              : req.url!.includes('/responses')
+                ? {
+                    status: 'completed',
+                    output: a
+                      ? [{ type: 'function_call', call_id: `t${turn}`, name: a[0], arguments: JSON.stringify(a[1]) }]
+                      : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'standing by' }] }],
+                    usage: {
+                      input_tokens: 8500,
+                      output_tokens: 50,
+                      input_tokens_details: { cached_tokens: 8000, cache_write_tokens: 400 },
                     },
-                  ],
-                  usage: { prompt_tokens: 8500, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 8000 } },
-                },
+                  }
+                : {
+                    choices: [
+                      {
+                        message: {
+                          role: 'assistant',
+                          content: a ? null : 'standing by',
+                          tool_calls: a
+                            ? [{ id: `t${turn}`, type: 'function', function: { name: a[0], arguments: JSON.stringify(a[1]) } }]
+                            : undefined,
+                        },
+                      },
+                    ],
+                    usage: { prompt_tokens: 8500, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 8000 } },
+                  },
           ),
         );
       });
@@ -591,8 +606,19 @@ test('reports are labelled exploratory and inconclusive when they must be, and n
   assert.doesNotMatch(html, /<script|(src|href)=/);
 });
 
+test('the prepared participants are complete, and each takes its own key', () => {
+  for (const f of readdirSync('bench/participants').filter((x) => !x.includes('example'))) {
+    const p = loadParticipant(`bench/participants/${f}`) as Api;
+    assert.equal(p.id + '.json', f);
+    assert.equal(
+      keySource(p, false, { FARPOINT_API_KEY: 'o', FARPOINT_ANTHROPIC_API_KEY: 'a' }),
+      p.provider === 'openai' ? 'FARPOINT_API_KEY' : 'FARPOINT_ANTHROPIC_API_KEY',
+    );
+  }
+});
+
 test('long requests are charged at their own rates', () => {
-  const p = loadParticipant('bench/participants/small.json') as Api,
+  const p = loadParticipant('bench/participants/claude-haiku-5-5.json') as Api,
     u = (input: number): Usage => ({ input, cached: 0, cacheWrite: 0, output: 1000 });
   assert.ok(Math.abs(cost(p.prices, u(100_000)) - 0.0105) < 1e-9);
   assert.ok(Math.abs(cost(p.prices, u(100_001)) - 0.0525) < 1e-4);

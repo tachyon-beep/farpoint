@@ -1,0 +1,26 @@
+{
+  "id": "gpt-6.2-sol",
+  "kind": "api",
+  "provider": "openai",
+  "model": "gpt-6.2-sol",
+  "maxTokens": 25000,
+  "body": {
+    "reasoning": {
+      "effort": "medium"
+    }
+  },
+  "note": "Standard prices from developers.openai.com, checked 2026-12-24; check again before a paid run.",
+  "prices": {
+    "input": 2,
+    "cachedInput": 0.1,
+    "cacheWrite": 2.5,
+    "output": 10,
+    "long": {
+      "over": 272000,
+      "input": 4,
+      "cachedInput": 0.2,
+      "cacheWrite": 5,
+      "output": 15
+    }
+  }
+}

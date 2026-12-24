@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Usage } from '../eval/runner.ts';
+import { PROVIDERS, type Usage } from '../eval/runner.ts';
 import { parse, readJson } from './suite.ts';
 
 const base = { id: z.string().regex(/^[\w.-]+$/), note: z.string().optional() },
@@ -9,17 +9,34 @@ const base = { id: z.string().regex(/^[\w.-]+$/), note: z.string().optional() },
   prices = z.strictObject({ ...rates, long: z.strictObject({ over: z.int().positive(), ...rates }).optional() }),
   /** The most one episode can cost; reserved before it starts. 0 for agents that cost nothing. */
   dollarsPerEpisode = z.number().nonnegative();
-const RESERVED = ['model', 'messages', 'system', 'tools', 'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'stream', 'n'];
+const RESERVED = [
+  'model',
+  'messages',
+  'input',
+  'instructions',
+  'store',
+  'include',
+  'previous_response_id',
+  'background',
+  'service_tier',
+  'system',
+  'tools',
+  'max_tokens',
+  'max_completion_tokens',
+  'max_output_tokens',
+  'stream',
+  'n',
+];
 const participant = z.discriminatedUnion('kind', [
   z.strictObject({
     ...base,
     kind: z.literal('api'),
-    provider: z.enum(['anthropic', 'openai']),
+    provider: z.enum(PROVIDERS),
     model: z.string().min(1),
     baseUrl: z.url().optional(),
     maxTokens: z.int().positive().default(16000),
     contextChars: z.int().positive().default(600_000),
-    /** Name of the output limit in the OpenAI format. */ outputField: z.enum(['max_completion_tokens', 'max_tokens']).optional(),
+    /** Name of the output limit in the Chat Completions format. */ outputField: z.enum(['max_completion_tokens', 'max_tokens']).optional(),
     /** Further request fields such as reasoning effort. */
     body: z
       .record(z.string(), z.unknown())
@@ -47,11 +64,11 @@ export type Prices = z.infer<typeof prices>;
 export function parseParticipant(x: unknown, what = 'participant'): Participant {
   const p = parse(participant, x, what);
   if (p.kind === 'api' && p.baseUrl && new URL(p.baseUrl).username) throw new Error(`${what}: baseUrl must not contain a password or key.`);
-  return p.kind === 'api' && p.provider === 'openai' ? { ...p, outputField: p.outputField ?? 'max_completion_tokens' } : p;
+  return p.kind === 'api' && p.provider === 'openai-chat' ? { ...p, outputField: p.outputField ?? 'max_completion_tokens' } : p;
 }
 export const loadParticipant = (file: string): Participant => parseParticipant(readJson(file), file);
 
-export const PROVIDER_KEYS = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' };
+export const PROVIDER_KEYS = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', 'openai-chat': 'OPENAI_API_KEY' };
 /** Name of the variable the key is taken from, or null if none is needed. Provider defaults need permission. */
 export function keySource(p: Api, allowDefault: boolean, env = process.env): string | null {
   const own = p.keyVariable;

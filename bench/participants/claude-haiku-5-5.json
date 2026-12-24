@@ -1,10 +1,11 @@
 {
-  "id": "small",
+  "id": "claude-haiku-5-5",
   "kind": "api",
   "provider": "anthropic",
   "model": "claude-haiku-5-5",
-  "maxTokens": 16000,
-  "note": "Prices from platform.claude.com, checked when this file was written; check again before a paid run.",
+  "maxTokens": 25000,
+  "keyVariable": "FARPOINT_ANTHROPIC_API_KEY",
+  "note": "Standard prices from platform.claude.com, checked 2026-12-24; check again before a paid run.",
   "prices": {
     "input": 0.1,
     "cachedInput": 0.01,

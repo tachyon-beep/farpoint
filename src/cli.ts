@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import type { Provider } from './eval/runner.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -20,7 +21,7 @@ const HELP = `farpoint <command>
   missions            List missions
   reference [ids...]  Fly the scripted reference solutions and print scores
   replay <log.jsonl>  Re-run a session log and verify every state hash
-  play                Let a model fly: --model <id> --provider anthropic|openai [--base-url <url>]
+  play                Let a model fly: --model <id> --provider anthropic|openai|openai-chat [--base-url <url>]
                       [--team director,navigator,...] [--turns 200] [--repeat 1] [--context-chars 600000]
                       Key: ANTHROPIC_API_KEY or OPENAI_API_KEY
   bench               Run suites and compare participants; see farpoint bench help
@@ -187,12 +188,12 @@ switch (o.help ? 'help' : cmd) {
   }
   case 'play': {
     if (!o.model) die('play needs --model');
-    const provider = (o.provider ?? 'anthropic') as 'anthropic' | 'openai',
+    const provider = (o.provider ?? 'anthropic') as Provider,
       team = (o.team ?? 'director').split(',') as Role[];
-    if (!['anthropic', 'openai'].includes(provider)) die('--provider must be anthropic or openai');
     for (const r of team) if (!ROLES.includes(r)) die(`Unknown role '${r}'`);
     if (!team.includes('director')) die('--team must include director, who starts and finishes missions');
-    const { run } = await import('./eval/runner.ts');
+    const { run, PROVIDERS } = await import('./eval/runner.ts');
+    if (!PROVIDERS.includes(provider)) die(`--provider must be one of ${PROVIDERS.join(', ')}`);
     for (let i = 0; i < int(o.repeat, 1, 'repeat'); i++) {
       const r = await run({
         mission: o.mission ?? 'orbit',

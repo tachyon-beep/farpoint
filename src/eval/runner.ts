@@ -7,10 +7,13 @@ import type { Assist } from '../missions/types.ts';
 import { serveHttp } from '../server/http.ts';
 import { type RealismName, type Role, Session } from '../server/session.ts';
 
+/** openai is OpenAI's Responses API; openai-chat is the older Chat Completions format that many other servers speak. */
+export type Provider = 'anthropic' | 'openai' | 'openai-chat';
+export const PROVIDERS: Provider[] = ['anthropic', 'openai', 'openai-chat'];
 /** How to reach a model and how it takes part. */
 export interface Talk {
   model: string;
-  provider: 'anthropic' | 'openai';
+  provider: Provider;
   baseUrl?: string;
   apiKey?: string;
   /** Roles of the agents; one director by default. */ team: Role[];
@@ -18,7 +21,7 @@ export interface Talk {
   maxTokens: number;
   /** Conversation size at which old tool results are shortened. */ contextChars: number;
   /** Further request fields, for example reasoning effort. */ body?: Record<string, unknown>;
-  /** Name of the output limit in the OpenAI format; not sent unless given. */ outputField?: string;
+  /** Name of the output limit in the Chat Completions format; not sent unless given. */ outputField?: string;
 }
 export interface RunOptions extends Talk {
   mission: string;
@@ -78,7 +81,7 @@ async function post(
 ): Promise<any> {
   const body = JSON.stringify(payload);
   for (let i = 0; ; i++) {
-    const pause = (): Promise<void> => new Promise((ok) => setTimeout(ok, 1000 * 2 ** i)),
+    const pause = (least = 0): Promise<void> => new Promise((ok) => setTimeout(ok, Math.max(least, 1000 * 2 ** i))),
       settle = await pay();
     let r: Response, text: string;
     try {
@@ -111,8 +114,10 @@ async function post(
       return reply;
     }
     settle(FREE);
-    if ((r.status === 429 || r.status >= 500) && i < 5) {
-      await pause();
+    // An empty account does not fill up by waiting; too many requests at once pass.
+    const spent = r.status === 429 && /insufficient_quota|credit_balance_exhausted|(spend|usage)_limit_exceeded/.test(text);
+    if ((r.status === 429 || r.status >= 500) && !spent && i < 5) {
+      await pause(Math.min(60, Number(r.headers.get('retry-after')) || 0) * 1000);
       continue;
     }
     throw new EndpointError(`Model endpoint returned ${r.status}: ${text.slice(0, 500)}`, r.status);
@@ -129,9 +134,25 @@ const anthropicUsage = ({ usage: u }: any): Usage | null =>
     : null;
 const openaiUsage = ({ usage: u }: any): Usage | null => {
   if (!u) return null;
+  const cached = u.input_tokens_details?.cached_tokens ?? 0,
+    cacheWrite = u.input_tokens_details?.cache_write_tokens ?? 0;
+  return { input: (u.input_tokens ?? 0) - cached - cacheWrite, cached, cacheWrite, output: u.output_tokens ?? 0 };
+};
+const chatUsage = ({ usage: u }: any): Usage | null => {
+  if (!u) return null;
   const cached = u.prompt_tokens_details?.cached_tokens ?? 0,
     cacheWrite = u.prompt_tokens_details?.cache_write_tokens ?? 0;
   return { input: (u.prompt_tokens ?? 0) - cached - cacheWrite, cached, cacheWrite, output: u.completion_tokens ?? 0 };
+};
+/** Arguments of a call as sent by the model; anything but an object is passed on so that the tool can object to it. */
+const argsOf = (json: string | undefined): unknown => {
+  let args: unknown;
+  try {
+    args = JSON.parse(json || '{}');
+  } catch {
+    args = null;
+  }
+  return typeof args !== 'object' || args === null || Array.isArray(args) ? { malformed_json: json } : args;
 };
 const bytes = (x: unknown): number => Buffer.byteLength(JSON.stringify(x));
 
@@ -163,19 +184,33 @@ export class Chat {
         role: 'user',
         content: l.map((x) => ({ type: 'tool_result', tool_use_id: x.call.id, content: x.text, is_error: x.error })),
       });
+    else if (this.o.provider === 'openai')
+      this.add(...l.map((x) => ({ type: 'function_call_output', call_id: x.call.id, output: x.text })));
     else this.add(...l.map((x) => ({ role: 'tool', tool_call_id: x.call.id, content: x.text })));
   }
-  /** Shortens the oldest tool results once the conversation grows large; recent ones stay whole. */
+  /**
+   * Shortens the oldest tool results once the conversation grows large; recent ones stay whole. It then makes room for a
+   * while, since every change of old text makes the provider's cache useless once.
+   */
   private trim(): void {
-    const slots = this.messages.flatMap((m) =>
-      m.role === 'tool' ? [m] : Array.isArray(m.content) ? m.content.filter((c: any) => c.type === 'tool_result') : [],
+    // Encrypted reasoning is long text that stands for few tokens.
+    const size = (): number => JSON.stringify(this.messages, (k, v) => (k === 'encrypted_content' ? undefined : v)).length;
+    let left = size();
+    if (left < this.o.contextChars) return;
+    const slots: { box: any; key: 'content' | 'output' }[] = this.messages.flatMap((m) =>
+      m.role === 'tool'
+        ? [{ box: m, key: 'content' as const }]
+        : m.type === 'function_call_output'
+          ? [{ box: m, key: 'output' as const }]
+          : Array.isArray(m.content)
+            ? m.content.filter((c: any) => c.type === 'tool_result').map((box: any) => ({ box, key: 'content' as const }))
+            : [],
     );
-    let size = JSON.stringify(this.messages).length;
-    for (const x of slots.slice(0, -12)) {
-      if (size < this.o.contextChars) return;
-      if (x.content.length > 400) {
-        size -= x.content.length - 330;
-        x.content = x.content.slice(0, 300) + ' [older result shortened]';
+    for (const { box, key } of slots.slice(0, -12)) {
+      if (left < 0.7 * this.o.contextChars) return;
+      if (box[key].length > 400) {
+        left -= box[key].length - 330;
+        box[key] = box[key].slice(0, 300) + ' [older result shortened]';
       }
     }
   }
@@ -217,6 +252,47 @@ export class Chat {
         used: anthropicUsage(r),
       };
     }
+    if (o.provider === 'openai') {
+      const r = await this.send(
+        `${o.baseUrl ?? 'https://api.openai.com/v1'}/responses`,
+        o.apiKey ? { authorization: `Bearer ${o.apiKey}` } : {},
+        {
+          model: o.model,
+          max_output_tokens: o.maxTokens,
+          // Nothing is kept by the provider: the whole conversation, encrypted reasoning included, is sent every time.
+          store: false,
+          include: ['reasoning.encrypted_content'],
+          service_tier: 'default',
+          // As a message, not as `instructions`, which newer models do not cache.
+          input: [{ role: 'developer', content: this.system }, ...this.messages],
+          tools: this.tools.map((t) => ({
+            type: 'function',
+            name: t.name,
+            description: t.description,
+            parameters: t.inputSchema,
+            strict: false,
+          })),
+        },
+        openaiUsage,
+      );
+      if (!Array.isArray(r.output) || r.status === 'failed')
+        throw new EndpointError(`Model endpoint sent no message: ${JSON.stringify(r.error ?? r).slice(0, 200)}`);
+      // A reply cut off at the output limit may end in half a call or in reasoning that led to nothing; neither can be sent back.
+      let whole = r.output as any[];
+      if (r.status === 'incomplete') {
+        whole = whole.filter((x) => x.type !== 'function_call' || x.status === 'completed');
+        while (whole.at(-1)?.type === 'reasoning') whole = whole.slice(0, -1);
+      }
+      this.messages.push(...(whole.length ? whole : [{ role: 'assistant', content: '(no reply)' }]));
+      return {
+        text: whole
+          .filter((x) => x.type === 'message')
+          .flatMap((x) => x.content.map((c: any) => c.text ?? c.refusal ?? ''))
+          .join('\n'),
+        calls: whole.filter((x) => x.type === 'function_call').map((x) => ({ id: x.call_id, name: x.name, args: argsOf(x.arguments) })),
+        used: openaiUsage(r),
+      };
+    }
     const r = await this.send(
       `${o.baseUrl ?? 'https://api.openai.com/v1'}/chat/completions`,
       o.apiKey ? { authorization: `Bearer ${o.apiKey}` } : {},
@@ -229,24 +305,15 @@ export class Chat {
           function: { name: t.name, description: t.description, parameters: t.inputSchema },
         })),
       },
-      openaiUsage,
+      chatUsage,
     );
     const m = r.choices?.[0]?.message;
     if (!m) throw new EndpointError(`Model endpoint sent no message: ${JSON.stringify(r).slice(0, 200)}`);
     this.messages.push(m);
     return {
       text: m.content ?? '',
-      calls: (m.tool_calls ?? []).map((c: any) => {
-        let args: unknown;
-        try {
-          args = JSON.parse(c.function.arguments || '{}');
-        } catch {
-          args = null;
-        }
-        if (typeof args !== 'object' || args === null || Array.isArray(args)) args = { malformed_json: c.function.arguments };
-        return { id: c.id, name: c.function.name, args };
-      }),
-      used: openaiUsage(r),
+      calls: (m.tool_calls ?? []).map((c: any) => ({ id: c.id, name: c.function.name, args: argsOf(c.function.arguments) })),
+      used: chatUsage(r),
     };
   }
 }
