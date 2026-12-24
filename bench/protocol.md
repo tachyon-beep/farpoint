@@ -91,4 +91,9 @@ One team seed was opened during code review and replaced.
 
 ## Outcome
 
-To be added after the held-out run.
+Played on 24 and 25 December 2026. Full figures: `bench/results.md`.
+
+- **Primary endpoint:** A minus B = +44.8 points, 95% interval 33.5 to 56.1, 48 pairs. Gate D passed.
+- **Deviation from this protocol:** the file was complete 13 seconds before the run began (23:37:02 against 23:37:15), but the commit followed about 52 minutes later, because two attempts to commit had failed. Its content did not change in between.
+- **Flaw found while the run was under way:** a directive issued at docking could move the deadline to a time already past, which ended the mission at once. It hit A five times and B twice, on six instances of `shield` and `tanker`. Scores stand as they are. Without those six instances the difference is +51.1 (38.9 to 63.3); this was looked at afterwards and is no substitute for the primary result. The simulator now never takes more than half of the time left.
+- **Used up:** the held-out seeds in `final.json` and `teams.json` have been played. A further claim needs new ones.

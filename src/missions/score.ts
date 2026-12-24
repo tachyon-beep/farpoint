@@ -57,7 +57,8 @@ function issue(s: Sim, def: Mission): void {
     const text = typeof d.text === 'string' ? d.text : d.text(s);
     (m.issued ??= []).push({ id: d.id, ut: s.u.ut, text });
     m.budget -= (d.funds ?? 0) * def.need!.funds;
-    m.deadline -= (d.time ?? 0) * def.need!.time;
+    // Never more than half of the time still left: nobody may be failed by an order before they could act on it.
+    m.deadline -= Math.min((d.time ?? 0) * def.need!.time, Math.max(0, m.deadline - s.u.ut) / 2);
     d.apply?.(s);
     s.event(
       null,

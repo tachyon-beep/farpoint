@@ -6,7 +6,7 @@ import { missionOf } from '../src/missions/registry.ts';
 import { placeInOrbit } from '../src/missions/setup.ts';
 import { FAMILIES, forget, prepare } from '../src/scenarios/engine.ts';
 import { SLACK } from '../src/scenarios/types.ts';
-import { normalised } from '../src/missions/score.ts';
+import { normalised, track } from '../src/missions/score.ts';
 import { replay } from '../src/server/replay.ts';
 import { Session, type SessionOptions } from '../src/server/session.ts';
 import { stateView } from '../src/server/views.ts';
@@ -233,4 +233,16 @@ test('a crewed ship that runs flat raises the alarm once', () => {
   const seen: string[] = [];
   for (let i = 0; i < 6; i++) seen.push(...ok(s, 'advance', { seconds: 300 }).events);
   assert.equal(seen.filter((e) => e.includes('power_out')).length, 1, seen.join('\n'));
+});
+
+test('a directive never moves the deadline into the past', () => {
+  const s = open('shield', { level: 4 }),
+    u = s.sim.u;
+  u.mission.deadline = 1000;
+  u.flags['docked:bolide'] = 0;
+  track(s.sim);
+  const m = s.sim.u.mission;
+  assert.equal(m.issued?.length, 1);
+  assert.equal(m.failed, null);
+  assert.equal(m.deadline, 500);
 });

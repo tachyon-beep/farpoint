@@ -76,6 +76,8 @@ OPENAI_API_KEY=...    node src/cli.ts play --mission farside --provider openai -
 
 Compares models or agents on the generated scenarios, with a spending limit and honest error bars. `bench/protocol.md` fixes the rules of a comparison before it starts.
 
+Latest results: `bench/results.md`. In a held-out comparison of 48 scenarios, gpt-6.2-sol beat gpt-6-luna by 44.8 points (95% interval 33.5 to 56.1).
+
 ### Before the first paid run
 
 1. Put a key into the environment. It is never written to disk or to logs:
@@ -106,7 +108,7 @@ node src/cli.ts bench report bench/runs/screen
 ```
 
 - An interrupted run continues with the same command. `--max-dollars` covers all runs under `bench/runs` together, so repeat the same number each time.
-- After screening, set levels by the rule in the protocol, commit it, then run `final.json` once. `teams.json` compares one agent, a divided team and one agent switching roles.
+- After screening, set levels by the rule in the protocol, commit it, then run `final.json` once. Its present seeds and those of `teams.json` were played in December 2026; put new ones in before making a further claim. `teams.json` compares one agent, a divided team and one agent switching roles.
 - Other models: copy a file in `bench/participants`. `api` speaks to a model directly: provider `openai` is OpenAI's Responses API, `anthropic` the Claude API, `openai-chat` any server with the older Chat Completions format. The prepared Claude files take their key from `FARPOINT_ANTHROPIC_API_KEY`. `command` starts any agent program that can use MCP, `external` waits for an agent you connect by hand.
 - Do not change the simulator, the scenarios or the suites between screening and the final run. A changed suite is refused; a changed simulator is flagged in the report.
 

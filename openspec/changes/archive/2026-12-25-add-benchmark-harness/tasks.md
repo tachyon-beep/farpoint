@@ -18,10 +18,10 @@
 
 ## 4. Calibration
 
-- [ ] 4.1 Screen six families at level 4 with both available models, 4 development instances each; verify gate C and record the results
-- [ ] 4.2 Retune once by the fixed rule where gate C fails; verify gate B still holds and screen again
-- [ ] 4.3 Commit the protocol with levels, sizes and detectable difference, then run 48 held-out instances once; verify gate D and publish the result whatever it is
-- [ ] 4.4 If the limit allows, compare the three team arrangements on 4 `convoy` and 4 `stricken` instances; verify the report states what the sample can show
+- [x] 4.1 Screen six families at level 4 with both available models, 4 development instances each; verify gate C and record the results
+- [x] 4.2 Retune once by the fixed rule where gate C fails; verify gate B still holds and screen again
+- [x] 4.3 Commit the protocol with levels, sizes and detectable difference, then run 48 held-out instances once; verify gate D and publish the result whatever it is
+- [x] 4.4 If the limit allows, compare the three team arrangements on 4 `convoy` and 4 `stricken` instances; verify the report states what the sample can show
 
 ## 5. Close
 
