@@ -1,0 +1,16 @@
+seed 7006: 60.0 Tanker: solar#2 (Solar tile) is jammed. 
+seed 7009: 0.0 Tanker: eng1 (Pivot) is running at 60% thrust. | event: autopilot_failed: [314.8] autopilot_failed: Tanker: ascent FAILED. Out of propellant at 8.0 km. Orbit -
+seed 7010: 60.0 Tanker: solar#1 (Solar tile) is jammed. 
+seed 7011: 59.8 Tanker: eng2 (Loft) is running at 60% thrust. 
+seed 7014: 0.0 Tanker: eng1 (Pivot) is running at 60% thrust. ; Tanker: eng2 (Loft) did not light: no ignitions left. | event: autopilot_failed: [1033.2] autopilot_failed: Tanker: ascent FAILED. no thrust with 22.3 m/s remaining (
+seed 7016: 0.0 Tanker: brain (Magpie probe core) stopped responding. | event: autopilot_failed: [9629.0] autopilot_failed: Tanker: rendezvous FAILED. could not point at the burn dir
+seed 7030: 0.0 Tanker: eng1 (Pivot) shut down: chamber pressure lost. | event: part_destroyed: [267.7] part_destroyed: Destroyed: brain. Cause: overheated at 37.1 km, 2158 m/s | [267
+seed 7034: 60.0 Tanker: solar#3 (Solar tile) is jammed. 
+seed 7037: 0.0 Tanker: eng1 (Pivot) shut down: chamber pressure lost. | event: part_destroyed: [193.9] part_destroyed: Destroyed: brain, port, cargo, mono, tank2, eng2 and 9 more. Ca
+seed 7040: 60.0 Tanker: eng2 (Loft) is running at 60% thrust. 
+seed 7042: 60.0 Tanker: eng2 (Loft) is running at 60% thrust. 
+seed 7043: 60.0 Depot: panel#2 (Solar wing) is jammed. 
+seed 7053: 60.0 Tanker: eng2 (Loft) is running at 60% thrust. 
+seed 7054: 0.0 Tanker: eng1 (Pivot) shut down: chamber pressure lost. | event: autopilot_failed: [318.3] autopilot_failed: Tanker: ascent FAILED. Out of propellant at 18.4 km. Orbit 
+
+tanker level 4: reference flown with hazards on, 60 offered instances from seed 7001: mean 54.0 (60 without hazards), SD 18.2, below 30: 6, flights with any anomaly: 14

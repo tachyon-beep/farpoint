@@ -1,0 +1,11 @@
+seed 7004: 0.0 Shepherd: brain (Magpie probe core) stopped responding. | autopilot: The probe core of Shepherd has failed and there is no spare, so it accepts no commands. A running p
+seed 7014: 0.0 Shepherd: ant (Whip antenna) stopped responding. | while waiting for link == 1: event: mission_failed [136812.0] mission_failed: The mission deadline has passed;
+seed 7015: 60.0 Shepherd: solar#4 (Solar tile) is jammed. 
+seed 7016: 60.0 Shepherd: wheel (Reaction wheel M) stopped responding. 
+seed 7019: 60.0 Shepherd: solar#4 (Solar tile) is jammed. 
+seed 7020: 60.0 Shepherd: solar#2 (Solar tile) is jammed. 
+seed 7024: 60.0 Shepherd: solar#1 (Solar tile) is jammed. 
+seed 7027: 58.6 Shepherd: eng1 (Pivot) is running at 60% thrust. 
+seed 7028: 58.0 Shepherd: eng2 (Loft) is running at 60% thrust. ; Shepherd: solar#3 (Solar tile) is jammed. 
+
+shield level 4: reference flown with hazards on, 30 offered instances from seed 7001: mean 55.9 (60 without hazards), SD 15.2, below 30: 2, flights with any anomaly: 9

@@ -1,0 +1,36 @@
+>> get_briefing {}
+{"mission":"stricken","title":"Come Home","brief":"The ship Heron (vessel id \"heron\") circles Tellus at 2600 km after a debris strike. Several systems no longer behave as they should; nobody knows what is broken. Cyrus is hurt and gets worse by the hour. There is nothing to launch: bring the ship'
+
+>> run_test {"vessel":"heron","test":"flow_check","part":"eng"}
+{"test":"flow_check","took_s":120,"charge_used":3,"measured":{"eng":{"rated_kg_s":17.7342,"leaves_tank_kg_s":17.8162,"reaches_engine_kg_s":11.9927}}}
+
+>> crew {"vessel":"heron","action":"repair","name":"Bex","to_part":"eng","suspect":"feed_leak"}
+{"result":"eng: feed_leak is cured.","took_s":1800,"repair_kits":3,"events":["[600.0] anomaly: Heron: readings differ from what was expected: pitch, heading, turn_rate, load.","[600.0] anomaly: Heron: readings differ from what was expected: tank:tankA.","[600.0] anomaly: Heron: readings differ from what was expected: tank:tankB.","[600.0] anomaly: Heron: readings differ from what was expected: charge, solar_input, load.","[600.0] anomaly: Heron: readings differ from what was expected: charge, solar_input, load."]}
+
+>> plan_maneuver {"vessel":"heron","kind":"set_periapsis","at":"now","value":28000}
+{"node":{"id":1,"ut":1950,"prograde":-448.675,"normal":0,"radial":0},"dv":448.675,"eta":30,"burn_time":57.11,"dv_available":498.796,"added":true,"trajectory":[{"body":"tellus","from_ut":1950,"to_ut":6259.11,"ends_with":"atmosphere entry","periapsis_km":28,"apoapsis_km":2601.73,"eccentricity":0.67204
+
+>> execute_node {"vessel":"heron"}
+{"armed":"Burn of 448.7 m/s starts at UT 1920 and lasts about 57 s.","next":"advance; it stops when the burn completes"}
+
+>> advance {"seconds":200}
+{"reason":"event: autopilot_done","ut":1983.4,"elapsed":63.4,"events":["[1983.4] autopilot_done: Heron: node complete. Residual 0.04 m/s. Orbit 28.1 x 2601.7 km about Tellus."],"vessel":{"id":"heron","name":"Heron","body":"tellus","situation":"space_high","altitude_km":2601.63,"surface_speed":332.079,"vertical_speed":-7.26762,"periapsis_km":28.114,"apoapsis_km":2601.74,"throttle":0,"stage":1,"dv_t
+
+>> stage {"vessel":"heron"}
+{"result":"Stage 2: separate sep.","next_stage":["chute","chute2#1","chute2#2"],"vessels":["heron Heron"]}
+
+>> set_controls {"vessel":"heron","attitude":"surface_retrograde"}
+{"throttle":0,"attitude":"surface_retrograde","rcs":false}
+
+>> part_action {"vessel":"heron","action":"chutes"}
+{"result":"chutes done."}
+
+>> advance {"seconds":9000,"until":"landed == 1","stop_on":"none"}
+{"reason":"condition met","ut":6768.47,"elapsed":4785.07,"events":["[5589.5] power_out: Heron ran out of electric charge: reaction wheels and instruments that need it have stopped.","[5589.5] directive: NEW DIRECTIVE: Cyrus needs a surgeon sooner than thought. Deadline now UT 21714.","[6258.2] atmosphere: Heron is entering the atmosphere of Tellus at 2949 m/s.","[6428.0] parachute: chute opened partially at 14.4 km.","[6428.0] parachute: chute2#1 opened partially at 14.4 km.","[6428.0] parachute: chute2#2 opened partially at 14.4 km.","[6583.8] parachute: chute opened fully at 999 m.","[6583.8] parachute: chute2#1 opened fully at 999 m.","[6583.8] parachute: chute2#2 opened fully at 999 m.","[6768.5] splashdown: Heron splashed down on Tellus at 0.188, 57.678 (Ocean), touchdown 4.7 m/s vertical, 3.0 m/s horizontal, peak load this flight 3.7 g. Use recover_vessel to bring it home."],"vesse
+
+>> recover_vessel {"vessel":"heron"}
+{"result":"Recovered Heron: 4374 funds, 0.0 science, crew Ada, Bex, Cyrus safe."}
+
+>> finish_mission {}
+{"scenario":{"family":"stricken","level":5,"world":"standard","directives":["worse"],"label":"health of the two others on return, plus twice the condition of Cyrus, which falls evenly from 1 at the start to 0 after 8.1 hours; what counts is the moment of recover_vessel","scale":"linear","unit":"points","value":3.533,"witness":2.641,"bound":4},"mission":"stricken","assist":"standard","realism":"expert","seed":5402,"finished":true,"score":86.3,"adjustedScore":86.3,"objectives":[{"id":"home","text":"Everyone aboard is back on Tellus","points":0,"done":true,"ut":6768.47}],"objectivePoints":0,"efficiency":{"cost":0,"time":1},"crewLost":[],"failed":null,"usage":{"netCost":-4374,"spent":0,"recovere
+

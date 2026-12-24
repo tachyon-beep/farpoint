@@ -1,0 +1,13 @@
+same    castaways-l4-s5101       whole 77.7 / in pieces 77.7 
+same    castaways-l4-s5102       whole 0 / in pieces 0 
+same    convoy-l5-s5501          whole 99.6 / in pieces 99.6 
+same    convoy-l5-s5502          whole 60.1 / in pieces 60.1 
+same    prospector-l5-s5201      whole 82.4 / in pieces 82.4 
+same    prospector-l5-s5202      whole 79.6 / in pieces 79.6 
+same    shield-l4-s5301          whole 0 / in pieces 0 
+same    shield-l4-s5302          whole 0 / in pieces 0 
+same    stricken-l5-s5401        whole 78.9 / in pieces 78.9 
+same    stricken-l5-s5402        whole 83.5 / in pieces 83.5 
+same    tanker-l4-s5001          whole 75 / in pieces 75 
+same    tanker-l4-s5002          whole 78.2 / in pieces 78.2 
+12 of 12 benchmark flights (final, gpt-6.2-sol) end in the same state when every wait is cut into 37 s pieces.
