@@ -13,4 +13,3 @@ Run from the repository root. Nothing here calls a model or writes outside this 
 | `flight-tanker-l4-s5002.jsonl` | The reviewer's failed `tanker` flight with the guide's ascent program, score 0 | nothing |
 | `logs.py` | Lists or prints the published call logs | the logs file |
 | `zeros.py`, `causes.py`, `transcript.py`, `context.py` | Why strong models scored zero; recorded causes; one transcript in full; whether old tool results were shortened | the raw runs in `bench/runs` (read-only, not in git) |
-| `npm-test.log` | `npm test`, 172 of 172 passing | nothing |
