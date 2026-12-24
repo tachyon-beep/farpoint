@@ -1,0 +1,105 @@
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { newUniverse, Sim } from '../core/sim.ts';
+import type { Design } from '../core/design.ts';
+import type { Universe } from '../core/types.ts';
+import type { Assist } from '../missions/types.ts';
+import { missionById } from '../missions/library.ts';
+import { type Report, report, track } from '../missions/score.ts';
+import { TOOLS, ToolError } from './tools.ts';
+
+export const ROLES = ['director', 'pilot', 'navigator', 'engineer', 'scientist', 'observer'] as const;
+export type Role = (typeof ROLES)[number];
+export interface Client { name: string; role: Role; calls: number; errors: number }
+export interface Result { ok: boolean; text: string; data?: unknown }
+export interface LogLine { n: number; tool: string; args: unknown; from: string; role: Role; ok: boolean; ut: number; hash: string; error?: string }
+
+const RANK = { manual: 0, standard: 1, full: 2 } as const;
+/** Trims numbers to six significant digits so replies stay short; times keep their decimals. */
+const tidy = (_: string, v: unknown): unknown => (typeof v === 'number' ? (Number.isFinite(v) ? (Math.abs(v) >= 1e5 ? Math.round(v * 10) / 10 : +v.toPrecision(6)) : null) : v);
+
+/** One mission shared by every connected client. */
+export class Session {
+  sim: Sim;
+  designs: Design[] = [];
+  messages: { n: number; ut: number; from: string; role: Role; to?: string; text: string }[] = [];
+  clients = new Map<string, Client>();
+  checkpoints = new Map<string, string>();
+  owner: Client = { name: 'local', role: 'director', calls: 0, errors: 0 };
+  calls = 0; errors = 0; toolUse: Record<string, number> = {};
+  /** Increments whenever a mission starts. */ serial = 0;
+  locked = false;
+  logFile: string | null = null;
+  private dir: string | null;
+
+  constructor(opts: { mission?: string; assist?: Assist; seed?: number; logDir?: string | null } = {}) {
+    this.dir = opts.logDir ?? null;
+    this.sim = new Sim(newUniverse(1));
+    this.start(opts.mission ?? 'sandbox', opts.assist ?? 'standard', opts.seed ?? 1);
+  }
+
+  start(mission: string, assist: Assist, seed: number): void {
+    const def = missionById(mission);
+    if (!def) throw new ToolError(`No mission '${mission}'.`);
+    const u = newUniverse(seed);
+    u.mission = { id: mission, assist, seed, budget: def.budget, deadline: def.deadline, done: {}, failed: null, finished: false, vars: {}, watchedEvents: 0 };
+    this.sim = new Sim(u);
+    def.setup?.(this.sim);
+    u.events = []; this.sim.watch = track; this.sim.frames = [];
+    this.calls = 0; this.errors = 0; this.toolUse = {}; this.serial++; this.checkpoints.clear(); this.messages = [];
+    for (const c of this.clients.values()) { c.calls = 0; c.errors = 0; }
+    if (this.dir) {
+      mkdirSync(this.dir, { recursive: true });
+      this.logFile = join(this.dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${mission}.jsonl`);
+      this.write({ header: true, version: 1, mission, assist, seed, designs: this.designs, started: new Date().toISOString() });
+    }
+  }
+  restore(json: string): void { this.sim = new Sim(JSON.parse(json, (k, v) => (k === 'soi' && v === null ? Infinity : v)) as Universe); this.sim.watch = track; this.serial++; }
+
+  report(): Report & { toolCalls: number; toolErrors: number; toolUse: Record<string, number>; agents: Client[]; stateHash: string } {
+    return { ...report(this.sim), toolCalls: this.calls, toolErrors: this.errors, toolUse: this.toolUse, agents: [...this.clients.values()], stateHash: this.sim.hash() };
+  }
+  private write(o: unknown): void { if (this.logFile) appendFileSync(this.logFile, JSON.stringify(o) + '\n'); }
+
+  call(name: string, args: unknown, client: Client = this.owner): Result {
+    const tool = TOOLS[name];
+    this.calls++; client.calls++; this.toolUse[name] = (this.toolUse[name] ?? 0) + 1;
+    const file = this.logFile, sim = this.sim, mutates = !tool?.reads;
+    const save = mutates && tool ? { u: structuredClone(sim.u), designs: this.designs, messages: [...this.messages], sim } : null;
+    let res: Result;
+    try {
+      if (!tool) throw new ToolError(`Unknown tool '${name}'.`);
+      if (tool.roles && !tool.roles.includes(client.role)) throw new ToolError(`Your role '${client.role}' may not use ${name}. Allowed roles: ${tool.roles.join(', ')}. Ask a teammate with post_message.`);
+      const level = sim.u.mission.assist;
+      if (tool.assist && RANK[level] < RANK[tool.assist]) throw new ToolError(`${name} needs assist level '${tool.assist}' but this mission runs at '${level}'.`);
+      if (mutates && sim.u.mission.finished && !['start_mission', 'post_message', 'check_design'].includes(name)) throw new ToolError('The mission is finished. Start another with start_mission.');
+      const parsed = (tool.input as z.ZodObject).strict().safeParse(args ?? {});
+      if (!parsed.success) throw new ToolError(`Invalid arguments for ${name}: ` + parsed.error.issues.slice(0, 6).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ') + `. Accepted: ${Object.keys(tool.input.shape).join(', ') || 'none'}.`);
+      const out = tool.run(this, parsed.data, client);
+      if (mutates && name !== 'advance' && !this.sim.u.mission.finished) track(this.sim);
+      res = typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: JSON.stringify(out, tidy), data: out };
+    } catch (e) {
+      // Undo partial changes so a failed call never alters the simulation.
+      if (save) { this.sim = save.sim; this.sim.u = save.u; this.sim.reset(); this.designs = save.designs; this.messages = save.messages; }
+      this.errors++; client.errors++;
+      const known = e instanceof ToolError || (e as Error).message?.startsWith('Expression');
+      res = { ok: false, text: known ? (e as Error).message : `Internal error in ${name}: ${(e as Error).message}. The simulation was left unchanged.` };
+      if (!known) console.error(e);
+    }
+    if (mutates || !res.ok) {
+      const line: LogLine = { n: this.calls, tool: name, args: args ?? {}, from: client.name, role: client.role, ok: res.ok, ut: this.sim.u.ut, hash: this.sim.hash(), ...(res.ok ? {} : { error: res.text }) };
+      const target = this.logFile; if (name === 'start_mission') this.logFile = file; this.write(line); this.logFile = target;
+      if (name === 'finish_mission' && res.ok) this.write({ report: this.report() });
+    }
+    return res;
+  }
+
+  join(name: string, role: Role): Client {
+    let n = name, i = 2;
+    while (this.clients.has(n)) n = `${name}-${i++}`;
+    const c: Client = { name: n, role, calls: 0, errors: 0 };
+    this.clients.set(n, c);
+    return c;
+  }
+}

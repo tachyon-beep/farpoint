@@ -1,0 +1,32 @@
+{
+  "name": "farpoint",
+  "version": "1.0.0",
+  "description": "Deterministic space-flight simulator with an MCP server for evaluating LLM mission planning and execution",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "farpoint": "src/cli.ts"
+  },
+  "scripts": {
+    "mcp": "node src/cli.ts mcp",
+    "serve": "npm run build:viewer && node src/cli.ts serve",
+    "build:viewer": "esbuild viewer/main.ts --bundle --minify --format=esm --outfile=viewer/dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "reference": "node src/cli.ts reference"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2"
+  }
+}

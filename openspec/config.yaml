@@ -1,0 +1,9 @@
+schema: spec-driven
+
+context: |
+  Purpose: a space-flight simulator whose primary user is an LLM (or team of LLMs) acting through MCP tools.
+  The simulation must be deterministic: same mission, seed and tool calls give the same final state on the same Node version.
+  Simulated time advances only on request; wall-clock latency of the caller must never affect results.
+  All quantities are SI (m, kg, s, N, K) with degrees for angles at the tool boundary, radians internally.
+  Source runs directly under Node >= 24 type stripping: erasable TypeScript syntax only, no build step for the simulator.
+  Celestial bodies and parts are original; do not copy names from commercial games.

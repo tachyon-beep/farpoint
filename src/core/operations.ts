@@ -1,0 +1,225 @@
+import { type V3, add, clamp, cross, dot, len, norm, scale, sub, DEG } from './vec.ts';
+import { biome, bodyAbs, latLonDir, SOLAR_REF, surfaceHeight, terrain, toFixed } from './bodies.ts';
+import { orbitInfo } from './orbit.ts';
+import type { Universe, Vessel, VPart, ScienceData } from './types.ts';
+import { capacity, crewOf, def, draw, store, total } from './vessel.ts';
+import { altitude, bodyOf } from './telemetry.ts';
+import { costOf } from './design.ts';
+import type { Sim } from './sim.ts';
+
+// ---- Power -------------------------------------------------------------------
+
+/** Fraction of full sunlight reaching the vessel, averaged over the orbit for long steps. */
+export function sunlight(u: Universe, v: Vessel, dt = 0): number {
+  const b = bodyOf(u, v);
+  if (b.kind === 'star') return (SOLAR_REF / len(v.r)) ** 2;
+  const abs = add(bodyAbs(u.sys, v.body, u.ut).r, v.r), k = (SOLAR_REF / len(abs)) ** 2, s = scale(norm(abs), -1);
+  const o = v.ground ? null : orbitInfo(b.mu, v.r, v.v);
+  if (dt > (o ? o.period : b.rotPeriod) / 8) return k * (v.ground ? 0.5 : 1 - Math.asin(clamp(b.radius / Math.max(b.radius, o!.sma), 0, 1)) / Math.PI);
+  const along = dot(v.r, s);
+  return along < 0 && len(sub(v.r, scale(s, along))) < b.radius ? 0 : k;
+}
+export function powerRates(u: Universe, v: Vessel, dt = 0): { gen: number; use: number; sun: number } {
+  const sun = v.parts.some((p) => def(p).solar) ? sunlight(u, v, dt) : 0;
+  let gen = 0, use = 0.01 * crewOf(v).length;
+  for (const p of v.parts) {
+    const d = def(p);
+    if (d.solar && (!d.deploys || p.dep)) gen += d.solar * sun;
+    if (d.gen && !d.gen.fuel) gen += d.gen.ec;
+    if (d.gen?.fuel && p.on) gen += d.gen.ec;
+    if (d.draw) use += d.draw;
+  }
+  return { gen, use, sun };
+}
+
+export function power(sim: Sim, v: Vessel, dt: number): void {
+  const u = sim.u, { gen, use } = powerRates(u, v, dt);
+  for (const p of v.parts) { const g = def(p).gen; if (g?.fuel && p.on && draw(v, 'methalox', g.fuel * dt) < g.fuel * dt * 0.9) p.on = false; }
+  const net = (gen - use) * dt;
+  if (net > 0) store(v, 'ec', net); else draw(v, 'ec', -net);
+  const dead = !crewOf(v).length && total(v, 'ec') < 0.01;
+  if (dead !== v.dead) {
+    v.dead = dead;
+    if (dead) { v.throttle = 0; v.ap = null; sim.event(v, 'power_out', `${v.name} ran out of electric charge and is uncontrollable until it recharges.`, true); }
+    else sim.event(v, 'power_restored', `${v.name} has power again.`);
+  }
+}
+
+// ---- Communications -------------------------------------------------------------
+
+const GROUND = 2.5e11, INTERNAL = 5e3;
+const antennaPower = (v: Vessel, relay: boolean): number => {
+  let best = relay ? 0 : INTERNAL;
+  for (const p of v.parts) { const a = def(p).antenna; if (a && (!def(p).deploys || p.dep) && (!relay || a.relay)) best = Math.max(best, a.power); }
+  return best;
+};
+const rateOf = (v: Vessel): number => v.parts.reduce((r, p) => { const a = def(p).antenna; return a && (!def(p).deploys || p.dep) ? Math.max(r, a.rate) : r; }, 0.5);
+
+export function comms(sim: Sim): void {
+  const u = sim.u, craft = u.vessels.filter((v) => v.kind === 'craft');
+  if (!craft.length) return;
+  const pos = new Map(u.sys.order.map((id) => [id, bodyAbs(u.sys, id, u.ut).r])), home = pos.get(u.sys.home)!;
+  const at = craft.map((v) => add(pos.get(v.body)!, v.r));
+  const clear = (a: V3, b: V3, skip?: string): boolean => {
+    const d = sub(b, a), L = len(d), n = scale(d, 1 / (L || 1));
+    for (const id of u.sys.order) {
+      if (id === skip) continue;
+      const c = sub(pos.get(id)!, a), s = dot(c, n);
+      if (s > 0 && s < L && len(sub(c, scale(n, s))) < u.sys.bodies[id].radius * 0.998) return false;
+    }
+    return true;
+  };
+  const how = craft.map(() => ''), queue: number[] = [];
+  craft.forEach((v, i) => {
+    const R = Math.sqrt(antennaPower(v, false) * GROUND);
+    if (len(sub(at[i], home)) < R && clear(at[i], home, u.sys.home)) { how[i] = 'direct'; if (antennaPower(v, true)) queue.push(i); }
+  });
+  while (queue.length) {
+    const k = queue.shift()!, pw = antennaPower(craft[k], true);
+    craft.forEach((v, i) => {
+      if (how[i] || len(sub(at[i], at[k])) > Math.sqrt(antennaPower(v, false) * pw) || !clear(at[i], at[k])) return;
+      how[i] = `relay ${craft[k].name}`;
+      if (antennaPower(v, true)) queue.push(i);
+    });
+  }
+  craft.forEach((v, i) => {
+    const ok = how[i] !== '';
+    if (v.link.ok !== ok && !crewOf(v).length) sim.event(v, ok ? 'signal_acquired' : 'signal_lost', ok ? `${v.name} regained contact (${how[i]}).` : `${v.name} lost contact with mission control. Uploaded programs continue; new commands are refused until contact returns.`);
+    v.link = { ok, via: how[i] || 'none', rate: rateOf(v) };
+  });
+}
+
+// ---- Science ---------------------------------------------------------------------
+
+export const EXPERIMENTS: Record<string, { name: string; base: number; tx: number; ec: number; single?: boolean; where: string[]; biome: string[]; air?: boolean }> = {
+  temperature: { name: 'Temperature scan', base: 4, tx: 0.9, ec: 8, where: ['landed', 'splashed', 'flying_low', 'flying_high', 'space_low', 'space_high'], biome: ['landed', 'splashed', 'flying_low'] },
+  pressure: { name: 'Pressure scan', base: 6, tx: 0.9, ec: 12, where: ['landed', 'splashed', 'flying_low', 'flying_high'], biome: ['landed', 'splashed'], air: true },
+  culture: { name: 'Culture exposure', base: 10, tx: 0.35, ec: 15, single: true, where: ['landed', 'splashed', 'flying_low', 'flying_high', 'space_low', 'space_high'], biome: ['landed', 'splashed'] },
+  materials: { name: 'Materials exposure', base: 18, tx: 0.35, ec: 30, single: true, where: ['landed', 'splashed', 'flying_low', 'flying_high', 'space_low', 'space_high'], biome: ['landed', 'splashed'] },
+  seismic: { name: 'Seismic record', base: 15, tx: 0.8, ec: 15, where: ['landed'], biome: ['landed'] },
+  gravity: { name: 'Gravity map', base: 14, tx: 0.8, ec: 18, where: ['landed', 'splashed', 'space_low', 'space_high'], biome: ['landed', 'space_low'] },
+  air: { name: 'Air composition', base: 14, tx: 0.8, ec: 20, where: ['landed', 'splashed', 'flying_low', 'flying_high'], biome: ['landed'], air: true },
+  crew_report: { name: 'Crew report', base: 4, tx: 1, ec: 5, where: ['landed', 'splashed', 'flying_low', 'flying_high', 'space_low', 'space_high'], biome: ['landed', 'splashed', 'flying_low'] },
+  eva_report: { name: 'EVA report', base: 6, tx: 1, ec: 5, where: ['landed', 'splashed', 'space_low', 'space_high'], biome: ['landed', 'splashed', 'space_low'] },
+  sample: { name: 'Surface sample', base: 24, tx: 0.25, ec: 20, where: ['landed', 'splashed'], biome: ['landed', 'splashed'] },
+};
+const SITUATION: Record<string, number> = { landed: 1.2, splashed: 1, flying_low: 0.7, flying_high: 0.9, space_low: 1, space_high: 1.3 };
+export function situation(u: Universe, v: Vessel): string {
+  const b = bodyOf(u, v), alt = altitude(u, v);
+  if (v.ground) return v.ground.splash ? 'splashed' : 'landed';
+  if (b.atm && alt < b.atm.height) return alt < b.atm.height * 0.26 ? 'flying_low' : 'flying_high';
+  return alt < b.radius * 0.45 ? 'space_low' : 'space_high';
+}
+export function sample(sim: Sim, v: Vessel, exp: string, holder: VPart): string {
+  const u = sim.u, e = EXPERIMENTS[exp], b = bodyOf(u, v), sit = situation(u, v);
+  if (!e.where.includes(sit)) return `${e.name}: does not work in situation '${sit}' (works in ${e.where.join(', ')}).`;
+  if (e.air && !b.atm) return `${e.name}: ${b.name} has no atmosphere.`;
+  const bio = e.biome.includes(sit) ? biome(b, v.r, u.ut) : '', subject = `${exp}@${b.id}:${sit}${bio ? ':' + bio : ''}`;
+  if (holder.data.some((d) => d.subject === subject)) return `${e.name}: this result is already stored in ${holder.id}.`;
+  if (e.single && holder.used) return `${e.name}: ${holder.id} is single use and already spent.`;
+  if (def(holder).exp && holder.data.length) return `${e.name}: ${holder.id} still holds data; transmit it first.`;
+  const done = u.science.subjects[subject] ?? 0, value = e.base * b.sci * SITUATION[sit] * (b.id === u.sys.home && sit === 'landed' ? 0.3 : 1), title = `${e.name}, ${b.name} ${sit.replace('_', ' ')}${bio ? ' (' + bio + ')' : ''}`;
+  holder.data.push({ subject, title, value, exp }); if (e.single) holder.used = true;
+  sim.event(v, 'science', `Recorded ${title}: worth ${(value * (1 - done)).toFixed(1)} if returned, ${(value * (1 - done) * e.tx).toFixed(1)} if transmitted now.`);
+  return `Recorded ${title} in ${holder.id}: ${(value * (1 - done)).toFixed(1)} science if returned, ${(value * (1 - done) * e.tx).toFixed(1)} if transmitted.`;
+}
+export function runAll(sim: Sim, v: Vessel): string[] {
+  return v.parts.filter((p) => def(p).exp).map((p) => sample(sim, v, def(p).exp!, p));
+}
+function credit(sim: Sim, d: ScienceData, eff: number, how: string): number {
+  const s = sim.u.science, done = s.subjects[d.subject] ?? 0, gain = d.value * (1 - done) * eff;
+  s.subjects[d.subject] = done + (1 - done) * eff; s.total += gain;
+  s.log.push({ ut: sim.u.ut, title: d.title, value: gain, how });
+  return gain;
+}
+export function transmit(sim: Sim, v: Vessel): string {
+  if (!v.link.ok) return 'No signal: cannot transmit.';
+  const lines: string[] = [];
+  for (const p of v.parts) {
+    const keep: ScienceData[] = [];
+    for (const d of p.data) {
+      const e = EXPERIMENTS[d.exp];
+      if (total(v, 'ec') < e.ec) { lines.push(`${d.title}: needs ${e.ec} ec, only ${total(v, 'ec').toFixed(0)} aboard. Kept.`); keep.push(d); continue; }
+      draw(v, 'ec', e.ec);
+      lines.push(`${d.title}: +${credit(sim, d, e.tx, 'transmitted').toFixed(1)} science.`);
+    }
+    p.data = keep;
+  }
+  if (lines.length) sim.event(v, 'transmit', `${v.name} transmitted ${lines.length} result(s).`);
+  return lines.length ? lines.join('\n') : 'No stored data.';
+}
+
+// ---- Crew ---------------------------------------------------------------------------
+
+export function evaAllowed(u: Universe, v: Vessel): string | null {
+  const b = bodyOf(u, v);
+  if (v.throttle > 0) return 'EVA is not possible while the engine is running.';
+  if (!v.ground && b.atm && altitude(u, v) < b.atm.height) return 'EVA is not possible while flying in an atmosphere.';
+  return null;
+}
+export function moveCrew(sim: Sim, from: Vessel, name: string, to: Vessel, part?: string): string {
+  const u = sim.u, seatOf = from.parts.find((p) => p.crew.includes(name));
+  if (!seatOf) throw new Error(`${name} is not aboard ${from.name}. Aboard: ${crewOf(from).join(', ') || 'nobody'}.`);
+  const free = to.parts.filter((p) => (def(p).crew ?? 0) > p.crew.length && (!part || p.id === part) && p !== seatOf)[0];
+  if (!free) throw new Error(`No free seat ${part ? `in ${part} ` : ''}on ${to.name}.`);
+  if (from !== to) {
+    const why = evaAllowed(u, from) ?? evaAllowed(u, to);
+    if (why) throw new Error(why);
+    const gap = from.body === to.body ? len(sub(to.r, from.r)) : Infinity, rel = len(sub(to.v, from.v));
+    if (gap > 200 || (rel > 2 && !(from.ground && to.ground))) throw new Error(`EVA transfer needs the vessels within 200 m and 2 m/s; they are ${gap < 1e7 ? gap.toFixed(0) + ' m' : 'far'} apart at ${rel.toFixed(1)} m/s.`);
+  }
+  seatOf.crew = seatOf.crew.filter((c) => c !== name); free.crew.push(name); u.crew[name] = { name, status: 'aboard', vessel: to.id };
+  // Samples travel with the crew member.
+  if (from !== to) { free.data.push(...seatOf.data.filter((d) => !free.data.some((x) => x.subject === d.subject))); seatOf.data = []; }
+  sim.touch(from); sim.touch(to);
+  const msg = `${name} moved to ${free.id} on ${to.name}.`;
+  sim.event(to, 'crew_transfer', msg);
+  return msg;
+}
+
+export function recover(sim: Sim, v: Vessel): string {
+  const u = sim.u, b = bodyOf(u, v);
+  if (b.id !== u.sys.home || !v.ground) throw new Error(`Recovery needs the vessel landed or splashed down on ${u.sys.bodies[u.sys.home].name}.`);
+  const dir = norm(toFixed(b, v.r, u.ut)), arc = Math.acos(clamp(dir[0], -1, 1)) * b.radius, k = clamp(0.98 - arc / 2.2e6, 0.1, 0.98), refund = costOf(v) * k;
+  let sci = 0;
+  for (const p of v.parts) for (const d of p.data) sci += credit(sim, d, 1, 'returned');
+  const crew = crewOf(v);
+  for (const c of crew) u.crew[c] = { name: c, status: 'recovered' };
+  u.recovered += refund; u.flags[`recovered:${v.id}`] = u.ut;
+  for (const x of v.visited) u.flags[`returned:${x}`] = u.ut;
+  if (crew.length) for (const x of v.visited) u.flags[`crew_returned:${x}`] = u.ut;
+  sim.remove(v);
+  const msg = `Recovered ${v.name}: ${refund.toFixed(0)} funds, ${sci.toFixed(1)} science${crew.length ? ', crew ' + crew.join(', ') + ' safe' : ''}.`;
+  sim.event(v, 'recovered', msg, true);
+  return msg;
+}
+
+// ---- Surface work ----------------------------------------------------------------------
+
+export function surfaceWork(sim: Sim, v: Vessel, dt: number): void {
+  const u = sim.u, b = bodyOf(u, v), g = v.ground;
+  for (const p of v.parts) {
+    const d = def(p);
+    if (!p.on) continue;
+    if (d.drill && p.dep && g && !g.splash) { const f = dt > 0 ? Math.min(1, total(v, 'ec') / (5 * dt)) : 0; draw(v, 'ec', 5 * dt * f); store(v, 'ore', d.drill * dt * f); }
+    if (d.refine) {
+      const room = capacity(v, 'methalox') - total(v, 'methalox'), ore = Math.min(d.refine * dt, total(v, 'ore'), room / 0.9), f = Math.min(1, total(v, 'ec') / (8 * dt));
+      if (ore > 0) { draw(v, 'ore', ore * f); draw(v, 'ec', 8 * dt * f); store(v, 'methalox', ore * f * 0.9); }
+    }
+  }
+  if (!v.drive || !g) return;
+  const goal = latLonDir(v.drive.lat, v.drive.lon), left = Math.acos(clamp(dot(goal, g.dir), -1, 1)) * b.radius, ec = 1.5 * dt;
+  const stop = (m: string): void => { v.drive = null; sim.event(v, 'drive_stopped', `${v.name}: ${m}`, true); };
+  if (total(v, 'ec') < ec) return stop('drive stopped, battery empty.');
+  const go = Math.min(left, v.drive.speed * dt), axis = norm(cross(g.dir, goal)), a = go / b.radius;
+  if (left > 0.5) {
+    const next = norm(add(scale(g.dir, Math.cos(a)), scale(cross(axis, g.dir), Math.sin(a))));
+    if (b.ocean && terrain(b, next) < 0) return stop('drive stopped at the shoreline.');
+    g.rad += surfaceHeight(b, next) - surfaceHeight(b, g.dir); g.dir = next;
+    // Keep the vessel upright on its new local vertical.
+    sim.level(v);
+  }
+  draw(v, 'ec', ec);
+  if (left - go < 0.5) stop(`arrived at ${v.drive.lat.toFixed(3)}, ${v.drive.lon.toFixed(3)}.`);
+}
+export { DEG };

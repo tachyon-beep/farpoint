@@ -1,0 +1,60 @@
+import type { V3, Quat } from './vec.ts';
+import type { System } from './bodies.ts';
+import type { Resource } from './parts.ts';
+import type { Program } from './program.ts';
+import type { MissionState } from '../missions/types.ts';
+
+export interface ScienceData { subject: string; title: string; value: number; exp: string }
+
+export interface VPart {
+  id: string; def: string; parent: string | null;
+  at: 'root' | 'top' | 'bottom' | 'side';
+  /** Centre in the vessel frame; +Z is the nose. */ pos: V3;
+  /** Azimuth of a side-mounted part, radians. */ az: number;
+  /** Axis direction along vessel Z; -1 after docking nose to nose. */ dir: 1 | -1;
+  res: Partial<Record<Resource, number>>; cap: Partial<Record<Resource, number>>;
+  temp: number;
+  /** Engine or generator running. */ on: boolean;
+  /** 0 stowed, 1 deployed (parachute: semi-open), 2 parachute fully open, 3 parachute cut. */ dep: number;
+  limit: number; crew: string[]; data: ScienceData[]; used: boolean;
+  /** Present on the surviving port of a docked pair. */
+  dock?: { other: string; name: string; id: string; stages: string[][]; fuelLines: [string, string][]; kind: Vessel['kind'] };
+  /** Port will not capture before this time. */ cool?: number;
+}
+
+export interface Craft { parts: VPart[]; stages: string[][]; fuelLines: [string, string][]; /** Bumped when parts change. */ rev: number }
+
+export interface Attitude { mode: string; pitch?: number; heading?: number; vec?: V3 }
+export interface Node { id: number; ut: number; prograde: number; normal: number; radial: number }
+
+export interface Autopilot {
+  kind: 'node' | 'ascent' | 'land' | 'rendezvous' | 'dock' | 'match';
+  phase: string; data: Record<string, number>; vec?: V3; note?: string; autoStage: boolean;
+}
+
+export interface Vessel extends Craft {
+  id: string; name: string; kind: 'craft' | 'debris';
+  body: string; r: V3; v: V3; q: Quat; w: V3;
+  /** Resting on the surface: body-fixed direction, radius and attitude. */
+  ground: { dir: V3; rad: number; q: Quat; splash: boolean; tipped: boolean } | null;
+  throttle: number; att: Attitude | null; settled: boolean; rcs: boolean;
+  /** Remaining RCS translation, vessel frame, m/s. */ push: V3 | null;
+  target: { kind: 'vessel' | 'body'; id: string; port?: string } | null;
+  nodes: Node[]; ap: Autopilot | null; prog: { src: Program; phase: number; tPhase: number; fired: number[]; vars: Record<string, number>; done: boolean } | null;
+  launched: number | null; stageNo: number; launchMass: number; cost: number;
+  link: { ok: boolean; via: string; rate: number }; dead: boolean;
+  drive: { lat: number; lon: number; speed: number } | null;
+  stats: { dv: number; maxQ: number; maxG: number; maxAlt: number; maxTemp: number };
+  visited: string[];
+}
+
+export interface SimEvent { ut: number; vessel?: string; type: string; msg: string; critical?: boolean }
+export interface CrewMember { name: string; status: 'aboard' | 'available' | 'lost' | 'recovered'; vessel?: string }
+
+export interface Universe {
+  ut: number; sys: System; vessels: Vessel[]; events: SimEvent[]; nextId: number;
+  crew: Record<string, CrewMember>;
+  science: { total: number; subjects: Record<string, number>; log: { ut: number; title: string; value: number; how: string }[] };
+  spent: number; recovered: number; propellant: number; launches: number; flags: Record<string, number>;
+  mission: MissionState;
+}
