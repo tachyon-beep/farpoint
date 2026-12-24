@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import type { Provider } from './eval/runner.ts';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { MISSIONS } from './missions/library.ts';
@@ -20,7 +20,8 @@ const HELP = `farpoint <command>
   call <tool> [json]  Call one tool on a running HTTP server (--port, --name, --role, --token)
   missions            List missions
   reference [ids...]  Fly the scripted reference solutions and print scores
-  replay <log.jsonl>  Re-run a session log and verify every state hash
+  replay <log.jsonl>  Re-run a session log and verify every state hash; --page <file.html> also makes a
+                      page that shows the flight without a server (--name: who flew)
   play                Let a model fly: --model <id> --provider anthropic|openai|openai-chat [--base-url <url>]
                       [--team director,navigator,...] [--turns 200] [--repeat 1] [--context-chars 600000]
                       Key: ANTHROPIC_API_KEY or OPENAI_API_KEY
@@ -56,6 +57,7 @@ const {
     view: { type: 'string' },
     name: { type: 'string' },
     token: { type: 'string' },
+    page: { type: 'string' },
     role: { type: 'string' },
     model: { type: 'string' },
     provider: { type: 'string' },
@@ -179,11 +181,19 @@ switch (o.help ? 'help' : cmd) {
   }
   case 'replay': {
     if (!rest[0] || !existsSync(rest[0])) die('replay needs an existing log file');
-    const r = (await import('./server/replay.ts')).replay(rest[0]);
+    if (o.page && !existsSync(new URL('../viewer/dist/main.js', import.meta.url))) die('--page needs the viewer: npm run build:viewer');
+    const { page, record } = await import('./server/recording.ts'),
+      made = o.page ? record(rest[0], o.name ?? 'an agent') : null,
+      r = made?.result ?? (await import('./server/replay.ts')).replay(rest[0]);
     console.log(
       `${r.match ? 'MATCH' : `DIVERGED at call ${r.divergedAt}`}: ${r.calls} calls, final hash ${r.finalHash}${r.match ? '' : `, expected ${r.expectedHash}`}, score ${r.session.report().score}`,
     );
     process.exitCode = r.match ? 0 : 1;
+    if (made && !r.match) die('No page made: a recording must match its log.');
+    if (made) {
+      writeFileSync(o.page!, page(made.recording));
+      console.log(`Page: ${o.page}`);
+    }
     break;
   }
   case 'play': {

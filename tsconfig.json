@@ -6,5 +6,5 @@
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "skipLibCheck": true,
     "noUnusedLocals": true, "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "test", "viewer"]
+  "include": ["src", "test", "viewer", "showcase"]
 }

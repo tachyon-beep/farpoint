@@ -6,7 +6,7 @@ import type { Vessel } from '../core/types.ts';
 import { crewOf, def } from '../core/vessel.ts';
 import { altitude, bodyOf, orbitOf } from '../core/telemetry.ts';
 import type { Mission } from './types.ts';
-import { CONTINGENCY } from './library2.ts';
+import { CONTINGENCY } from './advanced.ts';
 import { predict } from '../core/predict.ts';
 import { conicOf } from '../core/planner.ts';
 import { placeInOrbit } from './setup.ts';

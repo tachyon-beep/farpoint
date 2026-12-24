@@ -126,8 +126,29 @@ export class Store {
     this.segFrame = -1;
   }
 
+  /** States of a recording in order, so that the panels can follow playback. */
+  private steps: StateView[] | null = null;
+  keepSteps(): void {
+    this.steps = [];
+  }
+  private shown = Infinity;
+  /** What had happened by the time shown. */
+  past<T extends { ut: number }>(l: T[]): T[] {
+    return this.shown === Infinity ? l : l.filter((x) => x.ut <= this.shown + 1e-6);
+  }
+  /** Lets the panels show the state as it was at time t. */
+  showAt(t: number): void {
+    this.shown = t;
+    const l = this.steps;
+    if (!l?.length) return;
+    let i = l.length - 1;
+    while (i > 0 && l[i].ut > t + 1e-6) i--;
+    this.state = l[i];
+  }
+
   private ingest(st: StateView): void {
     this.state = st;
+    this.steps?.push(st);
     extend(this.events, st.events);
     extend(this.messages, st.messages);
     for (const v of st.vessels) {

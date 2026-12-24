@@ -1,5 +1,7 @@
 # Roadmap: from simulator to instrument
 
+> All four stages were delivered in December 2026. This page is kept as the record of the plan and its evidence. For results and next steps see [docs/report-card.md](../docs/report-card.md).
+
 ## Aim
 
 Farpoint simulates well but does not yet measure well. The next session makes results fair, spreads models apart, and reports differences with honest uncertainty. New physics is out of scope.

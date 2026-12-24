@@ -1,0 +1,227 @@
+[
+  {
+    "file": "shield",
+    "by": "gpt-6.3-astra",
+    "title": "Pushing an asteroid aside",
+    "score": 97.2,
+    "blurb": "A tug docks with an asteroid of unknown mass and pushes it off course. The contact releases money for a second ship, which rams it at 2.5 km/s.",
+    "moments": [
+      {
+        "ut": 45,
+        "vessel": "v1",
+        "text": "Lift-off, in a rocket it designed itself."
+      },
+      {
+        "ut": 104300,
+        "vessel": "v1",
+        "text": "29 hours later and 42,000 km out: the last metres to the asteroid. It docks."
+      },
+      {
+        "ut": 104870,
+        "vessel": "v1",
+        "text": "Pushing. The mass of the rock was unknown until now, and its path begins to rise."
+      },
+      {
+        "ut": 105100,
+        "vessel": "v2",
+        "text": "Contact released more money, so it launches a second ship at once."
+      },
+      {
+        "ut": 105227,
+        "vessel": "v2",
+        "text": "An engine drops to 60% thrust on the way up. It flies on."
+      },
+      {
+        "ut": 121440,
+        "vessel": "v2",
+        "text": "Impact at 2,472 m/s. The asteroid will now miss by more than 40,000 km."
+      }
+    ],
+    "run": "screening, seed 1304"
+  },
+  {
+    "file": "castaways",
+    "by": "gpt-6.3-astra",
+    "title": "Nine people, nine orbits, two launches",
+    "score": 100,
+    "blurb": "Eight people adrift in separate capsules, food running low, and money for hardly two ships. A ninth calls for help halfway through.",
+    "moments": [
+      {
+        "ut": 1400,
+        "vessel": "v1",
+        "text": "First launch. The moment it lifts off, the pad is closed for ten hours."
+      },
+      {
+        "ut": 5690,
+        "vessel": "v1",
+        "text": "First rescue: Nova crosses by spacewalk."
+      },
+      {
+        "ut": 27230,
+        "vessel": "v1",
+        "text": "Re-entry with four people aboard."
+      },
+      {
+        "ut": 27665,
+        "vessel": "v1",
+        "text": "Down safely. Then another distress call: Vera is adrift too."
+      },
+      {
+        "ut": 37390,
+        "vessel": "v2",
+        "text": "Second launch, paid for in part by the refund for the first ship."
+      },
+      {
+        "ut": 45310,
+        "vessel": "v2",
+        "text": "A tank leaks. Quin, a castaway himself until this flight, repairs it."
+      },
+      {
+        "ut": 70560,
+        "vessel": "v2",
+        "text": "The last five come home. All nine are unharmed."
+      }
+    ],
+    "run": "screening, seed 1102"
+  },
+  {
+    "file": "convoy",
+    "by": "gpt-6.2-sol",
+    "title": "Six ships, one landing site",
+    "score": 99.6,
+    "blurb": "Six uncrewed freighters reach a moon within minutes of each other, and the base moves while they are on approach.",
+    "moments": [
+      {
+        "ut": 60,
+        "vessel": "hauler-1",
+        "text": "All six are already falling past Luma. Nobody can fly six ships by hand."
+      },
+      {
+        "ut": 3920,
+        "vessel": "hauler-1",
+        "text": "New orders: the base has moved. Every landing program has to be written again."
+      },
+      {
+        "ut": 5990,
+        "vessel": "hauler-1",
+        "text": "The first one brakes. The program steers itself to the new coordinates."
+      },
+      {
+        "ut": 6100,
+        "vessel": "hauler-2",
+        "text": "The second comes down a few metres away, aimed beside the first on purpose."
+      },
+      {
+        "ut": 6446,
+        "vessel": "hauler-6",
+        "text": "All six stand upright within 15 m of the site."
+      }
+    ],
+    "run": "held-out run, seed 5503"
+  },
+  {
+    "file": "stricken-saved",
+    "by": "gpt-6.2-sol",
+    "title": "A dying engine, understood",
+    "score": 89.4,
+    "blurb": "Expert realism: the ship has five hidden faults, and the crew sees only odd readings. The purple panel shows what they cannot see.",
+    "moments": [
+      {
+        "ut": 8,
+        "vessel": "heron",
+        "text": "A short burn to see how the engine behaves. The readings are wrong, so it stops after two seconds."
+      },
+      {
+        "ut": 1811,
+        "vessel": "heron",
+        "text": "It suspects a leak in the feed line. Right: Bex repairs the engine."
+      },
+      {
+        "ut": 1850,
+        "vessel": "heron",
+        "text": "The burn home, on a steep path to save time for the injured Cyrus."
+      },
+      {
+        "ut": 4350,
+        "vessel": "heron",
+        "text": "Re-entry. The other faults stay behind with the service module."
+      },
+      {
+        "ut": 4780,
+        "vessel": "heron",
+        "text": "Home after 80 minutes."
+      }
+    ],
+    "run": "screening, seed 1404"
+  },
+  {
+    "file": "stricken-lost",
+    "by": "gpt-6-luna",
+    "title": "The same engine, ignored",
+    "score": 0,
+    "blurb": "The same ship with the same faults, flown by a smaller model that does not stop to ask why the readings are odd.",
+    "moments": [
+      {
+        "ut": 0,
+        "vessel": "heron",
+        "text": "Same start, same five hidden faults."
+      },
+      {
+        "ut": 7.1,
+        "vessel": "heron",
+        "text": "The alarm: thrust is too low. It keeps burning."
+      },
+      {
+        "ut": 60,
+        "vessel": "heron",
+        "text": "A third of the fuel leaks away unused."
+      },
+      {
+        "ut": 87,
+        "vessel": "heron",
+        "text": "Empty, on an orbit that stays 125 km too high to come home. It never ran a single test."
+      }
+    ],
+    "run": "screening, seed 1404"
+  },
+  {
+    "file": "team",
+    "by": "gpt-6.2-sol",
+    "title": "Three agents who must talk",
+    "score": 87.9,
+    "blurb": "Pilot, navigator and engineer each see only their own instruments. Read their radio traffic under Messages.",
+    "moments": [
+      {
+        "ut": 60,
+        "vessel": "heron",
+        "text": "The pilot asks for numbers, the others answer. A poll: three times GO."
+      },
+      {
+        "ut": 89,
+        "vessel": "heron",
+        "text": "Two seconds into the burn the engineer calls NO-GO: thrust is a third short. The pilot cuts the engine."
+      },
+      {
+        "ut": 1889,
+        "vessel": "heron",
+        "text": "The engineer names the fault, and the repair works. The navigator has a new burn ready."
+      },
+      {
+        "ut": 5019,
+        "vessel": "heron",
+        "text": "Checks from all three before the service module is dropped."
+      },
+      {
+        "ut": 5150,
+        "vessel": "heron",
+        "text": "Re-entry."
+      },
+      {
+        "ut": 5630,
+        "vessel": "heron",
+        "text": "Splashdown. Everyone is alive."
+      }
+    ],
+    "run": "team comparison, seed 9101"
+  }
+]

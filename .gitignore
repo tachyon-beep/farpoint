@@ -2,3 +2,4 @@ node_modules/
 runs/
 viewer/dist/
 *.log
+.audit-*/

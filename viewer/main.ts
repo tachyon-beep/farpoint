@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { callTool, token } from './api.ts';
+import { ahead, callTool, recorded, token } from './api.ts';
 import { FlightView, makeStars } from './flight.ts';
 import { fmtMass, fmtNum, fmtSpeed, words } from './format.ts';
 import { $, el, Hud, toast } from './hud.ts';
@@ -29,7 +29,7 @@ const store = new Store(),
   hud = new Hud(),
   instruments = new Instruments();
 /** A referee sees everything and may not act. Until the first answer, a token in the address is taken for a referee's. */
-const watching = (): boolean => (store.state ? !!store.state.referee : !!token);
+const watching = (): boolean => !!recorded || (store.state ? !!store.state.referee : !!token);
 const stage = $('stage'),
   renderer = makeRenderer();
 renderer?.setClearColor(0x05070a);
@@ -159,9 +159,15 @@ const togglePlay = (): void => {
   if (play.playing) {
     play.playing = false;
     play.live = false;
-  } else if (play.t >= store.end) play.goLive();
-  else play.playing = true;
+  } else if (play.t >= store.end) {
+    if (recorded) playFromStart();
+    else play.goLive();
+  } else play.playing = true;
 };
+function playFromStart(): void {
+  play.seek(store.start);
+  play.playing = true;
+}
 $('play').onclick = togglePlay;
 $('live').onclick = () => {
   play.goLive();
@@ -267,10 +273,13 @@ function syncControls(): void {
     : 'No picture: this browser cannot create a WebGL 2 context. Turn on hardware acceleration and reload. The panels and controls still work.';
 }
 
+/** Set once a recorded flight is loaded; the panels then follow playback. */
+let film = false;
 /** Shows whether the server answers, and as what it takes this viewer. */
 function syncAccess(waited: boolean): void {
   document.body.classList.toggle('watching', watching() || !!store.refused);
-  $('referee').hidden = !store.state?.referee;
+  $('referee').hidden = !store.state?.referee && !recorded;
+  if (film) store.showAt(play.t);
   $('refused').hidden = !store.refused;
   $('refused-text').textContent = store.refused ?? '';
   $('net').hidden = store.online || !!store.refused || !waited;
@@ -667,6 +676,27 @@ requestAnimationFrame(frame);
 
 setView('flight');
 void (async () => {
+  if (recorded) {
+    const { by, moments } = await recorded;
+    store.keepSteps();
+    while ((await ahead()) > 0) await store.poll();
+    $('referee').textContent = `Flown by ${by}`;
+    $('referee').title = 'A recorded flight with the true state of the ship. Nothing here needs a server.';
+    $('live').textContent = 'End';
+    hud.moments = moments;
+    $('tab-moments').hidden = !moments.length;
+    hud.onMoment = (m) => {
+      select(m.vessel);
+      setView('flight');
+      play.seek(m.ut);
+      play.playing = true;
+    };
+    hud.show(moments.length ? 'moments' : 'messages');
+    select(moments[0]?.vessel ?? store.state!.vessels.find((v) => v.kind === 'craft')?.id ?? null);
+    film = true;
+    playFromStart();
+    return;
+  }
   for (;;) {
     await store.poll();
     if (store.online) await instruments.poll(store, selected);

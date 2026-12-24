@@ -1,4 +1,4 @@
-import type { FramesView, StateView, SystemView, TelemetryView, ToolReply } from '../src/server/contract.ts';
+import type { Recording, FramesView, StateView, SystemView, TelemetryView, ToolReply } from '../src/server/contract.ts';
 
 /** Secret from the page address; the server decides what it opens. */
 export const token = new URLSearchParams(location.search).get('token');
@@ -18,10 +18,33 @@ async function get<T>(url: string): Promise<T> {
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return (await r.json()) as T;
 }
-export const getSystem = (): Promise<SystemView> => get('/api/system');
-export const getState = (): Promise<StateView> => get('/api/state');
-export const getFrames = (since: number): Promise<FramesView> => get(`/api/frames?since=${since}`);
-export const getTelemetry = (vessel: string): Promise<TelemetryView> => get(`/api/telemetry?vessel=${encodeURIComponent(vessel)}`);
+
+/** A page made from a flight log carries the flight itself and needs no server. */
+const film = document.getElementById('recording')?.textContent;
+export const recorded: Promise<Recording> | null = film
+  ? new Response(
+      new Blob([Uint8Array.from(atob(film), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip')),
+    ).json()
+  : null;
+let at = 0;
+/** States of a recording not handed out yet. */
+export const ahead = async (): Promise<number> => (recorded ? (await recorded).steps.length - at : 0);
+
+export const getSystem = async (): Promise<SystemView> => (recorded ? (await recorded).system : get('/api/system'));
+export async function getState(): Promise<StateView> {
+  if (!recorded) return get('/api/state');
+  const r = await recorded,
+    s = r.steps[Math.min(at++, r.steps.length - 1)];
+  return { ...s, vessels: s.vessels.map((i) => r.vessels[i]) };
+}
+export async function getFrames(since: number): Promise<FramesView> {
+  if (!recorded) return get(`/api/frames?since=${since}`);
+  const { frames, steps } = await recorded,
+    end = steps[Math.min(at, steps.length) - 1].frameEnd;
+  return { first: since, next: end, frames: frames.slice(since, end) };
+}
+export const getTelemetry = (vessel: string): Promise<TelemetryView> =>
+  recorded ? Promise.reject(new Error('not recorded')) : get(`/api/telemetry?vessel=${encodeURIComponent(vessel)}`);
 
 /** Calls a tool. Transport failures come back as a failed reply so callers handle one shape. */
 export async function callTool(name: string, args: Record<string, unknown> = {}): Promise<ToolReply> {

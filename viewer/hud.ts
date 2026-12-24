@@ -1,7 +1,7 @@
 import { type V3, add, clamp, cross, DEG, dot, len, norm, qrot, sub } from '../src/core/vec.ts';
 import { air, bodyAbs, spin, surfaceHeight, toFixed } from '../src/core/bodies.ts';
 import { orbitInfo } from '../src/core/orbit.ts';
-import type { StateView, TruthView, VesselView } from '../src/server/contract.ts';
+import type { Recording, StateView, TruthView, VesselView } from '../src/server/contract.ts';
 import { fmtClock, fmtDist, fmtEta, fmtMass, fmtNum, fmtSpan, fmtSpeed, words } from './format.ts';
 import type { Pose, Store } from './store.ts';
 
@@ -36,7 +36,7 @@ const BAD = /lost|destroyed|failed|power_out|missed|anomaly|asteroid_impact/;
 /** Contract deadlines count days of the home world. */
 const DAY = 21549;
 const KINDS = ['craft', 'rock', 'debris'];
-const TABS = ['events', 'messages', 'campaign'] as const;
+const TABS = ['moments', 'events', 'messages', 'campaign'] as const;
 const READY = { ready: 'Ready', waiting: 'Not ready', silent: 'Silent, not waited for' };
 /** Digits that suit both a few people and tonnes of cargo. */
 const amount = (x: number, unit: string): string => `${fmtNum(x, !x || Math.abs(x) >= 1000 ? 0 : Math.abs(x) < 10 ? 2 : 1)} ${unit}`;
@@ -112,6 +112,7 @@ export class Hud {
   private readonly tel = new Rows($('telemetry'), true);
   private readonly status = new Rows($('status'), false);
   private tab: (typeof TABS)[number] = 'events';
+  /** Playback time. */ private time = 0;
   private keys = new Map<string, string>();
   private seenMessages = 0;
   private directives = { session: -1, count: 0 };
@@ -119,7 +120,7 @@ export class Hud {
   constructor() {
     for (const t of TABS) $('tab-' + t).onclick = () => this.show(t);
   }
-  private show(tab: (typeof TABS)[number]): void {
+  show(tab: (typeof TABS)[number]): void {
     this.tab = tab;
     this.keys.delete('log');
     for (const t of TABS) $('tab-' + t).setAttribute('aria-pressed', String(t === tab));
@@ -134,7 +135,8 @@ export class Hud {
 
   lists(store: Store, st: StateView, selected: string | null): void {
     const m = st.mission,
-      { events, messages } = store;
+      events = store.past(store.events),
+      messages = store.past(store.messages);
     this.when('mission', JSON.stringify(m) + st.realism, () => {
       $('mission').replaceChildren(
         ...(m ? [el('b', null, m.title), `  ${words(m.assist)} assist, ${st.realism}${m.finished ? ', finished' : ''}`] : ['No mission']),
@@ -197,13 +199,17 @@ export class Hud {
     });
     if (this.tab === 'messages') this.seenMessages = messages.length;
     const unread = Math.max(0, messages.length - this.seenMessages);
-    const label = st.campaign ? 'Messages' : 'Agent messages';
+    const label = st.campaign || this.moments.length ? 'Messages' : 'Agent messages';
     text($('tab-messages'), unread ? `${label} (${unread})` : label);
     $('tab-campaign').hidden = !st.campaign;
     if (!st.campaign && this.tab === 'campaign') this.show('events');
     this.environment(st);
     if (st.campaign && this.tab === 'campaign') {
       this.campaign(st.campaign, st.ut);
+      return;
+    }
+    if (this.tab === 'moments') {
+      this.highlights();
       return;
     }
     const items = this.tab === 'events' ? events : messages,
@@ -372,9 +378,10 @@ export class Hud {
     const pose = poses.find((p) => p.id === id);
     const snap = pose ? store.viewAt(pose.id, t) : null,
       v = snap?.view;
+    this.time = t;
     text($('ut'), fmtClock(t));
     text($('shown'), fmtClock(t));
-    this.truth(v?.kind === 'craft' ? v : null, snap?.truth);
+    this.truth(v?.kind === 'craft' ? v : null, snap?.truth, !!snap && t - snap.seen < 1);
     // Truth is reported only now and then, and never for times before this page was opened.
     if (snap) text($('truth-note'), Math.abs(t - snap.seen) > 3 ? `as of ${fmtClock(snap.seen)}` : 'hidden from the crew');
     if (!pose || !v) {
@@ -497,11 +504,29 @@ export class Hud {
     this.resources(v);
   }
 
+  moments: Recording['moments'] = [];
+  onMoment: (m: Recording['moments'][number]) => void = () => {};
+  /** Highlights of a recorded flight; the one being shown is marked. */
+  private highlights(): void {
+    const now = this.moments.findLastIndex((m) => m.ut <= this.time + 0.5);
+    this.when('log', `moments|${now}`, () =>
+      $('log').replaceChildren(
+        ...this.moments.map((m, i) =>
+          el(
+            'li',
+            { className: i === now ? 'now' : '' },
+            el('button', { className: 'seek', title: 'Play from here', onclick: () => this.onMoment(m) }, el('time', null, fmtClock(m.ut)), m.text),
+          ),
+        ),
+      ),
+    );
+  }
+
   /** What a referee may know, next to what the instruments say. */
-  private truth(v: VesselView | null, x: TruthView | undefined): void {
+  private truth(v: VesselView | null, x: TruthView | undefined, fresh: boolean): void {
     $('truth-box').hidden = !v || !x;
     if (!v || !x) return;
-    this.when('truth', JSON.stringify([v.resources, v.q, x]), () => {
+    this.when('truth', JSON.stringify([v.resources, v.q, x, fresh]), () => {
       // The angle between two attitudes, from the scalar product of their quaternions.
       const tilt = (2 * Math.acos(Math.min(1, Math.abs(v.q.reduce((n, k, i) => n + k * x.q[i], 0))))) / DEG,
         row = (name: string, says: number, is: number, unit: string, sub = false): HTMLElement =>
@@ -531,7 +556,7 @@ export class Hud {
               ),
             )
           : el('p', { className: 'empty' }, 'No faults.'),
-        tilt > 0.5 ? el('div', { className: 'tilt' }, `Indicated attitude is ${fmtNum(tilt, 1, '°')} off the true one`) : '',
+        fresh && tilt > 0.5 ? el('div', { className: 'tilt' }, `Indicated attitude is ${fmtNum(tilt, 1, '°')} off the true one`) : '',
         el(
           'table',
           null,

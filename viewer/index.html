@@ -457,6 +457,11 @@
         font: 11px var(--mono);
         color: var(--soft);
       }
+      #log li.now {
+        border-left: 3px solid var(--accent);
+        padding-left: 8px;
+        background: #13202b;
+      }
       #log li.crit {
         color: var(--warn);
       }
@@ -1020,7 +1025,7 @@
       </section>
       <section id="log-box">
         <div class="tabs seg">
-          <button id="tab-events" aria-pressed="true">Events</button><button id="tab-messages" aria-pressed="false">Agent messages</button
+          <button id="tab-moments" aria-pressed="false" hidden>Highlights</button><button id="tab-events" aria-pressed="true">Events</button><button id="tab-messages" aria-pressed="false">Agent messages</button
           ><button id="tab-campaign" aria-pressed="false" hidden>Campaign</button>
         </div>
         <ol id="log" class="scroll"></ol>

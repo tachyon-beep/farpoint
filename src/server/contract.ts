@@ -152,3 +152,13 @@ export interface ToolReply {
   text: string;
   data?: unknown;
 }
+
+/** A finished flight, for showing without a server. */
+export interface Recording {
+  /** Who flew. */ by: string;
+  /** Points worth seeing, in order. */ moments: { ut: number; vessel: string; text: string }[];
+  system: SystemView;
+  /** Every distinct look of a vessel; steps refer to them by index. */ vessels: VesselView[];
+  /** The state at the start and after each call. */ steps: (Omit<StateView, 'vessels'> & { vessels: number[] })[];
+  frames: Frame[];
+}

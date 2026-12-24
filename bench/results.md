@@ -2,6 +2,12 @@
 
 Three OpenAI models at medium reasoning effort, standard assistance, on generated scenarios. 60 is the score of a plain scripted flight with full assistance, 100 the stated bound. Total spending 138.60 dollars.
 
+The score is the field `score` of a mission's report: from 0 to 60 in proportion up to the scripted result, from 60 to 100 up to the bound, never above, minus 20 for each own crew member lost. Example: a tanker flight delivers 6,969 kg where the scripted one delivers 2,865 and the bound is 32,000. That scale goes by ratio, so 60 + 40 x ln(6969 / 2865) / ln(32000 / 2865) = 74.7. The factors for assistance and realism of the fixed missions do not apply.
+
+Every episode finished on the first attempt: none was invalid, excluded, interrupted or repeated. Two of the 216 ended at the limit of 250 replies.
+
+**Check it:** scores in `data/2026-12.csv`, logs of all 216 flights in `data/2026-12-logs.jsonl.gz`. `npm run audit -- final` (or `screen`, `rescreen`, `teams`) checks out the simulator of that run, flies every log again and compares all states and scores.
+
 ## Held-out comparison
 
 Rules fixed beforehand in `protocol.md`, which also lists one deviation and one flaw. Six families, eight instances each, played once.
@@ -44,7 +50,7 @@ Exploratory: gpt-6.2-sol on four `convoy` and four `stricken` instances at level
 | Dollars per mission | 0.28 | 0.28 | 1.18 |
 | Tool calls | 72 | 88 | 300 |
 
-No difference is established (one agent minus divided team: +3.1, -2.3 to 8.5). The team cost four times as much. Both families are close to the ceiling for this model, so they leave a team little to gain.
+No difference is established, and no equality either (one agent minus divided team: +3.1, -2.3 to 8.5). The team cost four times as much. Both families are close to the ceiling for this model, so they leave a team little to gain.
 
 ## What this shows and what it does not
 
