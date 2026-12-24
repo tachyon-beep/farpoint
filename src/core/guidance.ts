@@ -70,6 +70,7 @@ export function act(sim: Sim, v: Vessel, a: string): void {
     case 'execute_node': if (sim.u.mission.assist !== 'manual') startNode(sim, v); break;
     case 'pause': sim.event(v, 'program_pause', `${v.name}: program requested a pause.`, true); break;
     case 'end': if (v.prog) v.prog.done = true; break;
+    case 'translate': { const [f, r, t] = (arg ?? '').split(';').map((e) => clamp(evalOn(sim.u, v, e), -50, 50)); if ([f, r, t].every(Number.isFinite)) { v.rcs = true; v.push = [r, t, f]; } break; }
     case 'set': { const [n, e] = (arg ?? '').split(/=(.*)/s); if (v.prog) v.prog.vars[n] = evalOn(sim.u, v, e); break; }
   }
   sim.touch(v);
@@ -78,7 +79,6 @@ export function act(sim: Sim, v: Vessel, a: string): void {
 export function evalOn(u: Universe, v: Vessel, src: string | number): number {
   return compile(src).run((n) => {
     if (n in VARS) return VARS[n][1](u, v);
-    if (n === 'phase_time') return v.prog ? u.ut - v.prog.tPhase : 0;
     return v.prog?.vars[n] ?? 0;
   });
 }
@@ -102,7 +102,7 @@ function runProgram(sim: Sim, v: Vessel): void {
     // A running autopilot (for example a node burn) owns throttle and attitude.
     if (!v.ap) {
       if (ph.throttle !== undefined) { const k = clamp(evalOn(u, v, ph.throttle), 0, 1); v.throttle = Number.isFinite(k) ? k : 0; }
-      if (ph.attitude) setAttitude(v, ph.attitude, ph.attitude === 'hold' ? { vec: v.att?.mode === 'hold' ? v.att.vec : noseOf(v) } : {});
+      if (ph.attitude && ph.attitude !== 'pitch_heading') setAttitude(v, ph.attitude, ph.attitude === 'hold' ? { vec: v.att?.mode === 'hold' ? v.att.vec : noseOf(v) } : {});
       else if (ph.pitch !== undefined || ph.heading !== undefined) {
         const pitch = ph.pitch === undefined ? (v.att?.pitch ?? 90) : evalOn(u, v, ph.pitch), heading = ph.heading === undefined ? (v.att?.heading ?? 90) : evalOn(u, v, ph.heading);
         if (v.att?.mode === 'pitch_heading') { if (Math.abs(v.att.pitch! - pitch) + Math.abs(v.att.heading! - heading) > 0.05) v.settled = false; v.att.pitch = pitch; v.att.heading = heading; } else setAttitude(v, 'pitch_heading', { pitch, heading });
@@ -140,11 +140,12 @@ function runBurn(sim: Sim, v: Vessel, ap: Autopilot): number {
   return 0;
 }
 
-export function startNode(sim: Sim, v: Vessel): string {
-  const n = v.nodes[0];
+export function startNode(sim: Sim, v: Vessel, id?: number): string {
+  const n = id === undefined ? v.nodes[0] : v.nodes.find((x) => x.id === id);
   if (!n) return 'No node to execute.';
   const ap: Autopilot = { kind: 'node', phase: 'burn', data: {}, autoStage: true };
   aimBurn(sim, v, ap, nodeVector(bodyOf(sim.u, v).mu, v.r, v.v, sim.u.ut, n).dv, n.ut);
+  ap.data.node = n.id;
   v.ap = ap;
   sim.touch(v);
   return `Burn of ${ap.data.total.toFixed(1)} m/s starts at UT ${ap.data.start.toFixed(0)} and lasts about ${ap.data.dur.toFixed(0)} s.`;
@@ -165,7 +166,7 @@ function runAutopilot(sim: Sim, v: Vessel): void {
       const s = runBurn(sim, v, ap);
       if (!s) return;
       const left = len(ap.vec!);
-      if (s > 0) v.nodes.shift();
+      if (s > 0) v.nodes = v.nodes.filter((n) => n.id !== d.node);
       finish(sim, v, s > 0 ? `Residual ${left.toFixed(2)} m/s. ${describe(u, v)}` : ap.note!, s > 0);
       return;
     }
@@ -362,7 +363,11 @@ export function coastLimit(u: Universe, v: Vessel): number {
   if (v.kind === 'debris' || v.dead) return Infinity;
   const pace = v.ground ? 60 : (0.01 * len(v.r)) / Math.max(1, len(v.v));
   let h = Infinity;
-  if (v.prog && !v.prog.done) h = Math.min(h, pace);
+  if (v.prog && !v.prog.done) {
+    // A final holding phase with nothing left to watch need not be sampled.
+    const p = v.prog, ph = p.src.phases[p.phase], idle = p.tPhase >= 0 && ph?.until === undefined && typeof ph?.throttle !== 'string' && !(p.src.triggers ?? []).some((t, i) => t.repeat || p.fired[i] < 0);
+    if (!idle) h = Math.min(h, pace);
+  }
   if (v.push) h = Math.min(h, 0.05);
   if (v.ap) {
     if (v.ap.data.start > u.ut) h = Math.min(h, v.ap.data.start - u.ut);

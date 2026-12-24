@@ -45,3 +45,10 @@ Landed vessels SHALL support experiments, resource extraction, rover driving and
 #### Scenario: Recovery
 - **WHEN** a vessel is landed on the home world
 - **THEN** recovery returns crew, science and part value
+
+### Requirement: Link forecast
+At standard assist the simulator SHALL forecast contact periods for a vessel or a landing site from current orbits.
+
+#### Scenario: Far-side site
+- **WHEN** a forecast is requested for a site hidden from the home world while a relay orbits
+- **THEN** only the periods served by the relay are listed

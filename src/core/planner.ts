@@ -78,7 +78,7 @@ export function assess(u: Universe, c: Conic, before: Node[], n: Burn, goal: Goa
   return { patch: null, miss: gap((lo + hi) / 2), all };
 }
 
-export function optimise(u: Universe, c: Conic, before: Node[], start: Burn, goal: Goal, opts: { fixTime?: boolean; iters?: number; dvScale?: number; timeScale?: number } = {}): { node: Burn; cost: number; patch: Patch | null; miss: number } {
+export function optimise(u: Universe, c: Conic, before: Node[], start: Burn, goal: Goal, opts: { fixTime?: boolean; iters?: number; dvScale?: number; timeScale?: number; /** Weight on burn plus capture delta-v, per m/s. */ thrift?: number } = {}): { node: Burn; cost: number; patch: Patch | null; miss: number } {
   const g = u.sys.bodies[goal.body], R = g.radius, dv0 = Math.max(nodeDv(start), 1);
   const sd = opts.dvScale ?? Math.max(0.5, dv0 * 0.01), st = opts.fixTime ? 0 : (opts.timeScale ?? 20);
   const cost = (n: Burn): number => {
@@ -87,6 +87,7 @@ export function optimise(u: Universe, c: Conic, before: Node[], start: Burn, goa
     if (!a.patch) return 1000 + (Number.isFinite(a.miss) ? a.miss / g.soi : 1e6);
     let k = nodeDv(n) * 2e-5;
     const o = a.patch.o;
+    if (opts.thrift) k += opts.thrift * (nodeDv(n) + 0.7 * (Math.sqrt(g.mu * (2 / o.pe - 1 / o.sma)) - Math.sqrt(g.mu / o.pe)));
     if (goal.periapsis !== undefined) k += Math.abs(o.pe - R - goal.periapsis) / R;
     if (goal.apoapsis !== undefined) k += Number.isFinite(o.ap) ? Math.abs(o.ap - R - goal.apoapsis) / (R + goal.apoapsis) : 50;
     if (goal.period !== undefined) k += Number.isFinite(o.period) ? Math.abs(o.period - goal.period) / goal.period : 50;
@@ -122,6 +123,15 @@ export function optimise(u: Universe, c: Conic, before: Node[], start: Burn, goa
   }
   const node = mk(best), a = assess(u, c, before, node, goal);
   return { node, cost: bf, patch: a.patch, miss: a.miss };
+}
+
+/** Meets the goal, then trades along the family of solutions for less total delta-v, then meets the goal exactly again. */
+function polish(u: Universe, c: Conic, start: Burn, goal: Goal, timeScale: number, iters = 70): ReturnType<typeof optimise> {
+  const first = optimise(u, c, [], start, goal, { timeScale, iters });
+  if (!first.patch) return first;
+  const total = (f: typeof first): number => { const o = f.patch!.o, m = u.sys.bodies[goal.body].mu; return nodeDv(f.node) + Math.sqrt(m * (2 / o.pe - 1 / o.sma)) - Math.sqrt(m / o.pe); };
+  const lean = optimise(u, c, [], first.node, goal, { timeScale: timeScale * 4, dvScale: 12, iters: 110, thrift: 2e-3 }), last = optimise(u, c, [], lean.node, goal, { timeScale: timeScale / 4, dvScale: 1, iters });
+  return last.patch && last.cost < first.cost + 0.01 && total(last) < total(first) ? last : first;
 }
 
 // ---- Transfers -----------------------------------------------------------
@@ -165,20 +175,22 @@ export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: 
     if (!best) return 'No transfer found in the search window; try a later start (after).';
     for (let s = 1, i = 0; i < 7; i++, s *= 0.5) { const { t, f } = best as { t: number; f: number }; for (const a of [-0.6, 0, 0.6]) for (const q of [-0.05, 0, 0.05]) test(t + a * s * step, f + q * s * hoh); }
     const w = best as { t: number; f: number; dv: V3; r: V3; v: V3; cap: number };
-    const fit = optimise(u, c, [], toNode(w.t, w.r, w.v, w.dv), { body: to.id, periapsis }, { timeScale: o.period / 400 });
-    return { kind: 'transfer', node: fit.node, dv: nodeDv(fit.node), departs: fit.node.ut, arrives: fit.patch?.conic.t ?? w.t + w.f, captureDv: w.cap, predicted: fit.patch && { periapsis: fit.patch.o.pe - to.radius, inclination: fit.patch.o.inc / DEG } };
+    const fit = polish(u, c, toNode(w.t, w.r, w.v, w.dv), { body: to.id, periapsis }, o.period / 400);
+    return { kind: 'transfer', node: fit.node, dv: nodeDv(fit.node), departs: fit.node.ut, arrives: fit.patch?.conic.t ?? w.t + w.f, captureDv: fit.patch ? Math.sqrt(to.mu * (2 / fit.patch.o.pe - 1 / fit.patch.o.sma)) - Math.sqrt(to.mu / fit.patch.o.pe) : w.cap, predicted: fit.patch && { periapsis: fit.patch.o.pe - to.radius, inclination: fit.patch.o.inc / DEG } };
   }
 
   // Sibling body: search departure and arrival dates in the parent frame.
   const parent = sys.bodies[from.parent!], mu = parent.mu, ea = from.orbit!, eb = to.orbit!, pa = TAU * Math.sqrt(ea.sma ** 3 / mu), pb = TAU * Math.sqrt(eb.sma ** 3 / mu);
   const syn = 1 / Math.abs(1 / pa - 1 / pb), hoh = Math.PI * Math.sqrt(((ea.sma + eb.sma) / 2) ** 3 / mu), span = Math.min(opts.maxWait ?? Infinity, syn * 1.05);
-  const rPark = o.sma, vPark = Math.sqrt(from.mu / rPark), rp = to.radius + periapsis;
+  const rPark = o.sma, plane = norm(o.h), vPark = Math.sqrt(from.mu / rPark), rp = to.radius + periapsis;
   type Opt = { t: number; f: number; c: number; vi: V3; ej: number; cap: number; va: number };
   const evalOpt = (t: number, f: number): Opt | null => {
     if (t < t0) return null;
     const a = elementsToState(mu, ea, t), b = elementsToState(mu, eb, t + f), l = lambert(mu, a.r, b.r, f);
     if (!l) return null;
-    const vi = sub(l.v1, a.v), va = len(sub(l.v2, b.v)), ej = Math.sqrt(dot(vi, vi) + (2 * from.mu) / rPark) - vPark, cap = Math.sqrt(va * va + (2 * to.mu) / rp) - Math.sqrt((2 * to.mu) / rp);
+    const vi = sub(l.v1, a.v), va = len(sub(l.v2, b.v)), vh = Math.sqrt(dot(vi, vi) + (2 * from.mu) / rPark),
+      // Departing out of the parking plane by angle d costs a plane change combined with the ejection.
+      sinD = dot(vi, plane) / len(vi), ej = Math.sqrt(vh * vh + vPark * vPark - 2 * vh * vPark * Math.sqrt(1 - sinD * sinD)), cap = Math.sqrt(va * va + (2 * to.mu) / rp) - Math.sqrt((2 * to.mu) / rp);
     return { t, f, c: ej + (to.atm ? 0.3 : 0.9) * cap, vi, ej, cap, va };
   };
   const row: Opt[] = [];
@@ -199,7 +211,7 @@ export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: 
     if (!node || nodeDv(n) < nodeDv(node)) node = n;
   }
   if (!node) return 'No safe ejection found from this orbit.';
-  const fit = optimise(u, c, [], node, { body: to.id, periapsis }, { timeScale: o.period / 200, iters: 60 });
+  const fit = polish(u, c, node, { body: to.id, periapsis }, o.period / 200, 60);
   return {
     kind: 'interplanetary', node: fit.node, dv: nodeDv(fit.node), departs: fit.node.ut, arrives: fit.patch?.conic.t ?? w.t + w.f, captureDv: w.cap, vInf: w.va,
     predicted: fit.patch && { periapsis: fit.patch.o.pe - to.radius, inclination: fit.patch.o.inc / DEG },

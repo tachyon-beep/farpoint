@@ -20,7 +20,7 @@ const orbits = (s: Sim, v: Vessel, body: string): boolean => {
   return o.pe - b.radius > (b.atm?.height ?? b.relief * 0.5) && o.ap < b.soi;
 };
 const alt = (s: Sim, v: Vessel): { pe: number; ap: number; inc: number; period: number; ecc: number } => { const b = bodyOf(s.u, v), o = orbitOf(s.u, v); return { pe: o.pe - b.radius, ap: o.ap - b.radius, inc: o.inc / DEG, period: o.period, ecc: o.ecc }; };
-const science = (s: Sim, body: string, sit?: string): number => s.u.science.log.reduce((n, l) => n + (l.title.includes(`, ${s.u.sys.bodies[body].name} `) && (!sit || l.title.includes(sit)) ? l.value : 0), 0);
+const science = (s: Sim, body: string, sit?: string, since = 0): number => s.u.science.log.reduce((n, l) => n + (l.ut >= since && l.title.includes(`, ${s.u.sys.bodies[body].name} `) && (!sit || l.title.includes(sit)) ? l.value : 0), 0);
 const hasRelay = (v: Vessel): boolean => v.parts.some((p) => def(p).antenna?.relay);
 const lost = (s: Sim): number => Object.values(s.u.crew).filter((c) => c.status === 'lost').length;
 const allHome = (s: Sim): boolean => lost(s) === 0 && !Object.values(s.u.crew).some((c) => c.status === 'aboard');
@@ -37,7 +37,7 @@ export const MISSIONS: Mission[] = [
     hints: ['Parachutes open automatically once armed, when speed allows.', 'The mission is complete only after recover_vessel.'],
     objectives: [
       { id: 'altitude', text: 'A crewed vessel exceeds 20 km altitude', points: 40, check: (s) => any(s, (v) => crewOf(v).length > 0 && altitude(s.u, v) > 20000) },
-      { id: 'home', text: 'Crew recovered alive after the flight', points: 60, check: (s) => 'altitude' in s.u.mission.done && flag(s, 'crew_returned:tellus') && lost(s) === 0 },
+      { id: 'home', text: 'Crew recovered alive after the flight', points: 60, check: (s) => s.u.flags['crew_returned:tellus'] > s.u.mission.done.altitude && lost(s) === 0 },
     ],
   },
   {
@@ -105,7 +105,7 @@ export const MISSIONS: Mission[] = [
     objectives: [
       { id: 'near', text: 'A vessel comes within 500 m of Haven at under 5 m/s', points: 25, check: (s) => near(s, STATION, 500, 5) },
       { id: 'dock', text: 'Dock with Haven', points: 35, check: (s) => flag(s, 'docked:' + STATION) },
-      { id: 'crew', text: 'A crew member is aboard Haven', points: 20, check: (s) => any(s, (v) => v.parts.some((p) => p.id.endsWith('hub') && p.crew.length > 0)) },
+      { id: 'crew', text: 'A crew member is aboard Haven', points: 20, check: (s) => flag(s, 'docked:' + STATION) && any(s, (v) => v.parts.some((p) => p.def === 'cabin-2' && (v.id === STATION ? p.id === 'hub' || p.id.endsWith(':hub') : p.id === STATION + ':hub' || (p.id === 'hub' && v.parts.some((q) => q.dock?.id === STATION))) && p.crew.length > 0)) },
       { id: 'home', text: 'A vessel that docked is recovered on Tellus afterwards, with nobody lost', points: 20, check: (s) => lost(s) === 0 && flag(s, 'docked:' + STATION) && Object.keys(s.u.flags).some((k) => k.startsWith('recovered:') && ('docked:' + k.slice(10) in s.u.flags)) },
     ],
   },
@@ -144,11 +144,11 @@ export const MISSIONS: Mission[] = [
     id: 'farside', title: 'The Far Side', tier: 5, crewed: false, budget: 110000, deadline: 30 * DAY, par: { cost: 34000, time: 5 * DAY }, team: true,
     brief: 'Land an uncrewed probe on the far side of Luma (the hemisphere that never faces Tellus) and transmit at least 60 science from there. Direct radio contact is impossible: a relay in a suitable orbit must provide the link. The far-side centre is listed in the briefing data.',
     hints: ['A vessel out of contact cannot receive commands but does run its uploaded program.', 'Relay orbit height decides how long each pass lasts; two vessels can be flown at once.'],
-    setup: (s) => { s.u.mission.vars.farsideLongitude = farside(s); },
+    setup: (s) => { const l = farside(s); Object.assign(s.u.mission.vars, { farsideLongitude: l, longitudeFacingTellus: l > 0 ? l - 180 : l + 180, allowedDegreesFromFarsideCentre: 79 }); },
     objectives: [
       { id: 'relay', text: 'A relay-equipped vessel orbits Luma', points: 25, check: (s) => any(s, (v) => hasRelay(v) && orbits(s, v, 'luma')) },
       { id: 'land', text: 'Land upright more than 100 deg from the sub-Tellus point', points: 40, check: (s) => any(s, (v) => v.body === 'luma' && !!v.ground && !v.ground.tipped && angleBetween(v.r, [-1, -1, -1].map((k, i) => k * bodyState(s.u.sys, 'luma', s.u.ut).r[i]) as [number, number, number]) > 100 * DEG) },
-      { id: 'science', text: 'Earn 60 science from the surface of Luma after the far-side landing', points: 35, check: (s) => 'land' in s.u.mission.done && science(s, 'luma', 'landed') >= 60 },
+      { id: 'science', text: 'Earn 60 science from the surface of Luma after the far-side landing', points: 35, check: (s) => 'land' in s.u.mission.done && science(s, 'luma', 'landed', s.u.mission.done.land) >= 60 },
     ],
   },
   {

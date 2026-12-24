@@ -131,23 +131,29 @@ export function terrain(b: Body, d: V3): number {
 /** Height of the solid or liquid surface. */
 export const surfaceHeight = (b: Body, dir: V3): number => (b.ocean ? Math.max(0, terrain(b, dir)) : terrain(b, dir));
 
-/** Terrain slope in degrees, sampled over 20 m. */
-export function slope(b: Body, d: V3): number {
+/** Upward surface normal, body-fixed, sampled over 20 m. */
+export function surfaceNormal(b: Body, d: V3): V3 {
   const e = norm([-d[1], d[0], 1e-12]), n = norm([d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]]);
   const s = 10 / b.radius, at = (v: V3, k: number): number => surfaceHeight(b, norm([d[0] + v[0] * k, d[1] + v[1] * k, d[2] + v[2] * k]));
-  return Math.atan(Math.hypot((at(e, s) - at(e, -s)) / 20, (at(n, s) - at(n, -s)) / 20)) / DEG;
+  const x = (at(e, s) - at(e, -s)) / 20, y = (at(n, s) - at(n, -s)) / 20;
+  return norm([d[0] - e[0] * x - n[0] * y, d[1] - e[1] * x - n[1] * y, d[2] - e[2] * x - n[2] * y]);
 }
+/** Terrain slope in degrees. */
+export const slope = (b: Body, d: V3): number => { const n = surfaceNormal(b, d); return Math.acos(clamp(n[0] * d[0] + n[1] * d[1] + n[2] * d[2], -1, 1)) / DEG; };
 
-/** Gentlest spot within `range` degrees, from a fixed sampling pattern. Land only. */
-export function flattest(b: Body, lat: number, lon: number, range: number): { latitude: number; longitude: number; slope: number } | null {
-  let best: { latitude: number; longitude: number; slope: number } | null = null;
-  for (let i = 0; i < 400; i++) {
-    const r = range * Math.sqrt(i / 400), a = i * 2.399963, la = clamp(lat + r * Math.sin(a), -89.9, 89.9), lo = lon + (r * Math.cos(a)) / Math.cos(la * DEG), d = latLonDir(la, lo);
+export interface Site { latitude: number; longitude: number; slope: number; height: number }
+/** Gentlest separate spots within `range` degrees, from a fixed sampling pattern. Land only. */
+export function flattest(b: Body, lat: number, lon: number, range: number, count = 1): Site[] {
+  const all: Site[] = [], n = range > 5 ? 2500 : 500;
+  for (let i = 0; i < n; i++) {
+    const r = range * Math.sqrt(i / n), a = i * 2.399963, la = clamp(lat + r * Math.sin(a), -89.9, 89.9), lo = lon + (r * Math.cos(a)) / Math.cos(la * DEG), d = latLonDir(la, lo);
     if (b.ocean && terrain(b, d) < 0) continue;
-    const k = slope(b, d);
-    if (!best || k < best.slope) best = { latitude: +la.toFixed(3), longitude: +(((lo + 540) % 360 + 360) % 360 - 180).toFixed(3), slope: k };
+    all.push({ latitude: +la.toFixed(3), longitude: +(((lo + 540) % 360 + 360) % 360 - 180).toFixed(3), slope: slope(b, d), height: terrain(b, d) });
   }
-  return best;
+  all.sort((x, y) => x.slope - y.slope);
+  const out: Site[] = [];
+  for (const s of all) { if (out.length >= count) break; if (out.every((o) => Math.hypot(o.latitude - s.latitude, (o.longitude - s.longitude) * Math.cos(s.latitude * DEG)) > range / 6)) out.push(s); }
+  return out;
 }
 
 export function biome(b: Body, r: V3, t: number): string {

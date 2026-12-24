@@ -1,4 +1,4 @@
-import { type V3, add, angleBetween, cross, DEG, dist, dot, len, norm, qrot, scale, sub, madd } from './vec.ts';
+import { type V3, add, angleBetween, cross, DEG, dist, dot, len, norm, qconj, qrot, scale, sub, madd } from './vec.ts';
 import { air, bodyAbs, bodyState, latLon, spin, surfaceHeight, toFixed, type Body } from './bodies.ts';
 import { orbitInfo, type OrbitInfo } from './orbit.ts';
 import { G0 } from './parts.ts';
@@ -92,10 +92,18 @@ export function stopAgl(u: Universe, v: Vessel): number {
 const thrustNow = (u: Universe, v: Vessel, k: number): number => burns(v, k, air(bodyOf(u, v), altitude(u, v)).p / 101325).reduce((s, b) => s + b.thrust, 0);
 const grav = (u: Universe, v: Vessel): number => bodyOf(u, v).mu / dot(v.r, v.r);
 const rel = (u: Universe, v: Vessel): { r: V3; v: V3 } => relTarget(u, v) ?? { r: [NaN, 0, 0], v: [NaN, 0, 0] };
+/** Offset of the target port from this vessel's free port, and velocity relative to the target, in vessel axes [right, up, forward]. */
+export function portFrame(u: Universe, v: Vessel): { off: V3; vel: V3 } | null {
+  const o = v.target?.kind === 'vessel' ? u.vessels.find((x) => x.id === v.target!.id) : null, theirs = o && v.target!.port ? portPose(o, v.target!.port) : null, mine = v.parts.find((p) => def(p).port && !p.dock);
+  if (!o || !theirs || !mine) return null;
+  const inv = qconj(v.q);
+  return { off: qrot(inv, sub(theirs.r, portPose(v, mine.id)!.r)), vel: qrot(inv, sub(v.v, o.v)) };
+}
 type Var = [describe: string, f: (u: Universe, v: Vessel) => number];
 
 /** Variables available to flight programs and advance conditions. */
 export const VARS: Record<string, Var> = {
+  __proto__: null as never,
   ut: ['universal time, s', (u) => u.ut],
   met: ['time since launch, s', (u, v) => (v.launched === null ? 0 : u.ut - v.launched)],
   altitude: ['height above datum, m', altitude],
@@ -139,6 +147,13 @@ export const VARS: Record<string, Var> = {
   target_distance: ['m to target', (u, v) => len(rel(u, v).r)],
   target_speed: ['speed relative to target, m/s', (u, v) => len(rel(u, v).v)],
   target_closing: ['closing rate, m/s; positive when approaching', (u, v) => { const t = rel(u, v); return -dot(t.v, norm(t.r)); }],
+  port_forward: ['target port relative to my port along my nose, m; positive is ahead', (u, v) => portFrame(u, v)?.off[2] ?? NaN],
+  port_right: ['target port to my right, m', (u, v) => portFrame(u, v)?.off[0] ?? NaN],
+  port_up: ['target port above me, m', (u, v) => portFrame(u, v)?.off[1] ?? NaN],
+  rel_forward: ['my velocity relative to the target along my nose, m/s', (u, v) => portFrame(u, v)?.vel[2] ?? NaN],
+  rel_right: ['same, to my right, m/s', (u, v) => portFrame(u, v)?.vel[0] ?? NaN],
+  rel_up: ['same, upwards, m/s', (u, v) => portFrame(u, v)?.vel[1] ?? NaN],
+  phase_time: ['seconds since the current program phase began', (u, v) => (v.prog && v.prog.tPhase >= 0 ? u.ut - v.prog.tPhase : 0)],
   node_eta: ['seconds to next node', (u, v) => (v.nodes.length ? v.nodes[0].ut - u.ut : NaN)],
   pointing_error: ['deg between nose and commanded direction', (u, v) => { const d = targetDir(u, v); return d ? angleBetween(noseOf(v), d) / DEG : 0; }],
 };

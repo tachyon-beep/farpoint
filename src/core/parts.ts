@@ -21,7 +21,7 @@ export interface PartDef {
   decouple?: 'stack' | 'radial' | 'self';
   /** Lift area m2; steer adds controllable torque. */ fin?: { area: number; steer: boolean };
   shield?: boolean;
-  chute?: { full: number; semi: number; maxQ: number; alt: number };
+  chute?: { full: number; semi: number; maxQ: number; alt: number; /** Fastest safe opening speed, m/s. */ speed: number };
   leg?: { reach: number; speed: number };
   solar?: number; gen?: { ec: number; fuel?: number };
   rcs?: { thrust: number; isp: number };
@@ -37,8 +37,8 @@ const eng = (thrust: number, ispVac: number, ispAsl: number, gimbal: number, fue
 const tank = (name: string, d: number, h: number, kg: number, cost: number): P => ({ name, cat: 'tank', mass: kg / 8, cost, d, h, res: { methalox: kg }, crash: 6, desc: `${kg} kg methalox` });
 
 const defs: Record<string, P> = {
-  'pod-1': { name: 'Wren capsule', cat: 'command', mass: 800, cost: 600, d: 1.25, h: 1.1, blunt: 0.25, crew: 1, torque: 5 * kN, crash: 14, maxTemp: 2200, res: { ec: 50, mono: 10 }, desc: 'One-seat re-entry capsule' },
-  'pod-3': { name: 'Albatross capsule', cat: 'command', mass: 2600, cost: 3800, d: 2.5, h: 1.9, blunt: 0.25, crew: 3, torque: 15 * kN, crash: 14, maxTemp: 2400, res: { ec: 150, mono: 60 }, desc: 'Three-seat re-entry capsule' },
+  'pod-1': { name: 'Wren capsule', cat: 'command', mass: 800, cost: 600, d: 1.25, h: 1.1, blunt: 0.25, crew: 1, torque: 5 * kN, crash: 14, maxTemp: 1750, res: { ec: 50, mono: 10 }, desc: 'One-seat re-entry capsule' },
+  'pod-3': { name: 'Albatross capsule', cat: 'command', mass: 2600, cost: 3800, d: 2.5, h: 1.9, blunt: 0.25, crew: 3, torque: 15 * kN, crash: 14, maxTemp: 1800, res: { ec: 150, mono: 60 }, desc: 'Three-seat re-entry capsule' },
   'can-1': { name: 'Finch lander can', cat: 'command', mass: 600, cost: 1500, d: 1.25, h: 1.0, blunt: 0.8, crew: 1, torque: 3 * kN, crash: 8, maxTemp: 1000, res: { ec: 50, mono: 15 }, desc: 'Light one-seat vacuum cabin; will not survive re-entry' },
   'can-2': { name: 'Heron lander can', cat: 'command', mass: 1400, cost: 3300, d: 2.5, h: 1.3, blunt: 0.8, crew: 2, torque: 8 * kN, crash: 8, maxTemp: 1000, res: { ec: 100, mono: 40 }, desc: 'Two-seat vacuum cabin; will not survive re-entry' },
   'cabin-2': { name: 'Crew cabin', cat: 'command', mass: 1000, cost: 1200, d: 1.25, h: 1.9, crew: 2, crash: 8, maxTemp: 1200, desc: 'Two passenger seats, no controls' },
@@ -102,10 +102,10 @@ const defs: Record<string, P> = {
   'shield-m': { name: 'Heat shield M', cat: 'thermal', mass: 100, cost: 300, d: 1.25, h: 0.2, res: { ablator: 160 }, shield: true, maxTemp: 3300, desc: 'Mount below the capsule; fly retrograde' },
   'shield-l': { name: 'Heat shield L', cat: 'thermal', mass: 450, cost: 700, d: 2.5, h: 0.3, res: { ablator: 700 }, shield: true, maxTemp: 3300, desc: 'Mount below the capsule; fly retrograde' },
 
-  'chute-nose': { name: 'Nose parachute', cat: 'recovery', mass: 100, cost: 420, d: 0.625, h: 0.4, blunt: 0.4, chute: { full: 560, semi: 5, maxQ: 16000, alt: 1000 }, maxTemp: 2400, desc: 'About 6 m/s at sea level for 1.2 t' },
-  'chute-side': { name: 'Radial parachute', cat: 'recovery', mass: 100, cost: 400, d: 0.4, h: 0.6, radial: true, chute: { full: 560, semi: 5, maxQ: 16000, alt: 1000 }, maxTemp: 2400, desc: 'Side-mounted parachute' },
-  'chute-big': { name: 'Triple parachute', cat: 'recovery', mass: 300, cost: 900, d: 1.25, h: 0.7, blunt: 0.4, chute: { full: 2000, semi: 15, maxQ: 16000, alt: 1000 }, maxTemp: 2400, desc: 'About 6 m/s at sea level for 4.5 t' },
-  'drogue': { name: 'Drogue parachute', cat: 'recovery', mass: 60, cost: 250, d: 0.4, h: 0.5, radial: true, chute: { full: 45, semi: 6, maxQ: 45000, alt: 2500 }, maxTemp: 2600, desc: 'Opens at higher speed to slow for main parachutes' },
+  'chute-nose': { name: 'Nose parachute', cat: 'recovery', mass: 100, cost: 420, d: 0.625, h: 0.4, blunt: 0.4, chute: { full: 560, semi: 5, maxQ: 16000, alt: 1000, speed: 450 }, maxTemp: 2400, desc: 'About 6 m/s at sea level for 1.2 t' },
+  'chute-side': { name: 'Radial parachute', cat: 'recovery', mass: 100, cost: 400, d: 0.4, h: 0.6, radial: true, chute: { full: 560, semi: 5, maxQ: 16000, alt: 1000, speed: 450 }, maxTemp: 2400, desc: 'Side-mounted parachute' },
+  'chute-big': { name: 'Triple parachute', cat: 'recovery', mass: 300, cost: 900, d: 1.25, h: 0.7, blunt: 0.4, chute: { full: 2000, semi: 15, maxQ: 16000, alt: 1000, speed: 450 }, maxTemp: 2400, desc: 'About 6 m/s at sea level for 4.5 t' },
+  'drogue': { name: 'Drogue parachute', cat: 'recovery', mass: 60, cost: 250, d: 0.4, h: 0.5, radial: true, chute: { full: 45, semi: 6, maxQ: 45000, alt: 2500, speed: 900 }, maxTemp: 2600, desc: 'Opens at higher speed to slow for main parachutes' },
 
   'leg-s': { name: 'Landing leg S', cat: 'landing', mass: 20, cost: 150, d: 0.3, h: 1.0, radial: true, leg: { reach: 1.0, speed: 10 }, deploys: true, desc: 'For landers up to about 3 t' },
   'leg-m': { name: 'Landing leg M', cat: 'landing', mass: 60, cost: 440, d: 0.4, h: 2.0, radial: true, leg: { reach: 1.9, speed: 12 }, deploys: true, desc: 'Medium landing leg' },
@@ -147,6 +147,6 @@ const defs: Record<string, P> = {
   'refinery': { name: 'Refinery', cat: 'industry', mass: 1500, cost: 4500, d: 1.25, h: 1.4, refine: 0.5, desc: 'Turns ore into methalox at 90% yield, 8 ec/s' },
 };
 
-export const PARTS: Record<string, PartDef> = Object.fromEntries(
-  Object.entries(defs).map(([id, p]) => [id, { id, maxTemp: 2000, crash: 7, ...p } as PartDef]));
+export const PARTS: Record<string, PartDef> = Object.assign(Object.create(null), Object.fromEntries(
+  Object.entries(defs).map(([id, p]) => [id, { id, maxTemp: 2000, crash: 7, ...p } as PartDef])));
 export const G0 = 9.80665;

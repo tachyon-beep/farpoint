@@ -58,9 +58,9 @@ export const STOCK: Design[] = [
     stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2'], ['sep2', 'engL'], ['sep3'], ['chute']],
   },
   {
-    name: 'Tug', description: 'Crewed orbital vehicle with docking port and RCS for rendezvous (one seat).',
+    name: 'Tug', description: 'Orbital vehicle with docking port and RCS for rendezvous: one seat, and a probe core so it can return empty.',
     parts: [
-      { id: 'pod', part: 'pod-1' }, { id: 'port', part: 'dock-m', on: 'pod', at: 'top' }, { id: 'pchute', part: 'chute-side', on: 'pod', at: 'side', count: 2 }, { id: 'shield', part: 'shield-m', on: 'pod', at: 'bottom' },
+      { id: 'pod', part: 'pod-1' }, { id: 'port', part: 'dock-m', on: 'pod', at: 'top' }, { id: 'pchute', part: 'chute-side', on: 'pod', at: 'side', count: 2 }, { id: 'brain', part: 'probe-m', on: 'pod' }, { id: 'shield', part: 'shield-m', on: 'brain' },
       { id: 'sep2', part: 'dec-m', on: 'shield' }, { id: 'mono', part: 'mono-m', on: 'sep2', fill: 0.4 }, { id: 'tank2', part: 'tank-m-2000', on: 'mono' }, { id: 'tank2b', part: 'tank-m-1000', on: 'tank2' }, { id: 'eng2', part: 'eng-loft', on: 'tank2b' },
       { id: 'rcs', part: 'rcs-quad', on: 'tank2', at: 'side', count: 4, angle: 45, offset: 0.4 }, { id: 'solar', part: 'solar-s', on: 'tank2', at: 'side', count: 4 },
       { id: 'sep1', part: 'dec-m', on: 'eng2' }, { id: 'tank1', part: 'tank-m-4000', on: 'sep1' }, { id: 'tank1b', part: 'tank-m-4000', on: 'tank1' }, { id: 'eng1', part: 'eng-swivel', on: 'tank1b' },

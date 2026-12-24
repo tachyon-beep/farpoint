@@ -10,8 +10,11 @@ export function replay(file: string): ReplayResult {
   s.designs = head.designs ?? [];
   let diverged: number | null = null, calls = 0, expected = '';
   for (const l of lines.slice(1) as LogLine[]) {
-    if (!l.tool || l.tool === 'start_mission') continue;
-    s.call(l.tool, l.args, { name: l.from, role: l.role, calls: 0, errors: 0 }); calls++; expected = l.hash;
+    if (!l.tool) continue;
+    // The header already covers a successful start; a refused one is repeated against a locked session.
+    if (l.tool === 'start_mission' && l.ok) continue;
+    s.locked = l.tool === 'start_mission';
+    s.call(l.tool, l.args, { name: l.from, role: l.role, calls: 0, errors: 0, seen: 0, online: true }); calls++; expected = l.hash;
     if (diverged === null && s.sim.hash() !== l.hash) diverged = l.n;
   }
   return { calls, match: diverged === null, divergedAt: diverged, finalHash: s.sim.hash(), expectedHash: expected, session: s };

@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { type V3, add, angleBetween, cross, dot, len, norm, qaxis, qbetween, qconj, qmul, qnorm, qrot, scale, sub } from './vec.ts';
-import { air, type Body, biome, bodyState, latLon, latLonDir, LAUNCH_SITE, makeSystem, rotAngle, spin, surfaceHeight, toInertial } from './bodies.ts';
+import { air, type Body, biome, bodyState, latLon, latLonDir, LAUNCH_SITE, makeSystem, rotAngle, spin, surfaceHeight, surfaceNormal, toInertial } from './bodies.ts';
 import { type Conic, kepler, orbitInfo } from './orbit.ts';
 import type { Craft, SimEvent, Universe, Vessel } from './types.ts';
-import { burns, consume, def, massProps, topo } from './vessel.ts';
-import { agl, altitude, bodyOf, noseOf, orbitOf, targetDir } from './telemetry.ts';
+import { burns, consume, def, massProps, topo, total } from './vessel.ts';
+import { agl, airspeed, altitude, bodyOf, noseOf, orbitOf, targetDir } from './telemetry.ts';
 import { cool, tick } from './physics.ts';
-import { contact, destroy, newVessel, proximity } from './structure.ts';
-import { coastLimit, evalOn, guide } from './guidance.ts';
+import { contact, destroy, newVessel, proximity, separate } from './structure.ts';
+import { coastLimit, evalOn, guide, startNode } from './guidance.ts';
 import { nextEvent, type RailEvent, transition } from './predict.ts';
 import { comms, power, surfaceWork } from './operations.ts';
 import { compile } from './expr.ts';
@@ -19,7 +19,7 @@ export interface AdvanceResult { reason: string; from: number; to: number; event
 const EMPTY = { id: 'sandbox', assist: 'full' } as unknown as Universe['mission'];
 export function newUniverse(seed: number): Universe {
   return {
-    ut: 0, sys: makeSystem(seed), vessels: [], events: [], nextId: 1, crew: Object.fromEntries(CREW_NAMES.map((n) => [n, { name: n, status: 'available' }])),
+    ut: 0, sys: makeSystem(seed), vessels: [], events: [], nextId: 1, nextDebris: 1, crew: Object.fromEntries(CREW_NAMES.map((n) => [n, { name: n, status: 'available' }])),
     science: { total: 0, subjects: {}, log: [] }, spent: 0, recovered: 0, propellant: 0, launches: 0, flags: {}, mission: EMPTY,
   };
 }
@@ -60,7 +60,27 @@ export class Sim {
     v.r = toInertial(b, scale(g.dir, g.rad), t); v.v = cross(spin(b), v.r);
     v.q = qnorm(qmul(qaxis([0, 0, 1], rotAngle(b, t)), g.q));
   }
-  level(v: Vessel): void { const g = v.ground!, n = qrot(g.q, [0, 0, 1]); if (!g.tipped) g.q = qnorm(qmul(qbetween(n, g.dir), g.q)); this.pin(v); }
+  level(v: Vessel): void { const g = v.ground!, n = qrot(g.q, [0, 0, 1]); if (!g.tipped) g.q = qnorm(qmul(qbetween(n, surfaceNormal(bodyOf(this.u, v), g.dir)), g.q)); this.pin(v); }
+
+  /**
+   * Flies a copy of one vessel to the ground without further commands: it holds surface retrograde with parachutes armed.
+   * With `dropStages` it first separates everything below the command part, as before an entry.
+   */
+  rehearse(v: Vessel, dropStages: boolean, limit: number, from = this.u.ut): { ended: string; ut: number; lat?: number; lon?: number; biome?: string; touchdown?: string; maxG: number; maxQ: number; hottest: number; ablator: number } {
+    const u = structuredClone(this.u);
+    u.vessels = [structuredClone(v)]; u.events = []; u.ut = from;
+    const s = new Sim(u), c = u.vessels[0], top = bodyOf(u, c).atm?.height ?? 0;
+    c.nodes = []; c.ap = null; c.prog = null; c.throttle = 0; c.push = null; c.target = null; c.stats.maxG = 0; c.stats.maxQ = 0;
+    c.att = { mode: 'surface_retrograde' }; c.settled = false;
+    if (dropStages) for (;;) { const p = c.parts.find((x) => def(x).decouple && def(x).decouple !== 'self'); if (!p) break; separate(s, c, p); }
+    for (const p of c.parts) if (def(p).chute) p.used = true;
+    let hottest = 0;
+    const end = u.ut + limit, live = (): boolean => u.vessels.includes(c) && c.kind === 'craft';
+    s.watch = () => { if (live()) for (const p of c.parts) hottest = Math.max(hottest, p.temp / def(p).maxTemp); };
+    while (live() && !c.ground && u.ut < end && !(altitude(u, c) > top && orbitOf(u, c).pe > bodyOf(u, c).radius + top)) s.advance(end - u.ut);
+    const w = c.ground ? s.where(c) : null, last = [...u.events].reverse().find((e) => /landed|splashdown|vessel_lost|part_destroyed/.test(e.type));
+    return { ended: c.ground ? (c.ground.splash ? 'splashed down' : c.ground.tipped ? 'landed, tipped over' : 'landed') : !live() ? 'destroyed' : u.ut >= end ? 'still flying at the time limit' : 'left the atmosphere again', ut: u.ut, ...(w ?? {}), touchdown: last?.msg, maxG: c.stats.maxG, maxQ: c.stats.maxQ, hottest, ablator: total(c, 'ablator') };
+  }
 
   launch(craft: Craft, name: string, crew: string[], cost: number): Vessel {
     const u = this.u, b = u.sys.bodies[u.sys.home], v = newVessel(u, craft, name, 'craft', b.id), mp = massProps(craft);
@@ -86,6 +106,8 @@ export class Sim {
     if (!r) { const c = this.conic(v); r = { c, ev: nextEvent(this.u.sys, c) }; this.rails.set(v.id, r); }
     return r;
   }
+  /** Time until which the present unpowered orbit stays valid. */
+  horizon(v: Vessel): number { const e = nextEvent(this.u.sys, this.conic(v), true); return e.type === 'scan' || e.type === 'none' ? Infinity : e.t; }
   private place(v: Vessel, t: number): void {
     if (v.ground) { this.pin(v, t); return; }
     const { c } = this.rail(v), s = kepler(this.u.sys.bodies[c.body].mu, c.r, c.v, t - c.t);
@@ -123,8 +145,8 @@ export class Sim {
     if (res.ripped.length) this.event(v, 'parachute_lost', `${v.name}: parachute torn off: ${res.ripped.join(', ')} (dynamic pressure ${(res.q / 1000).toFixed(1)} kPa).`, true);
     for (const c of topo(v).chutes) {
       const ch = def(c).chute!;
-      if (c.used && c.dep === 0 && res.q > 20 && res.q < ch.maxQ * 0.9 && dot(v.v, v.r) < 0) { c.dep = 1; v.rev++; this.event(v, 'parachute', `${c.id} opened partially at ${(altitude(u, v) / 1000).toFixed(1)} km.`); }
-      if (c.dep === 1 && res.q < ch.maxQ * 0.24 && agl(u, v) < ch.alt) { c.dep = 2; v.rev++; this.event(v, 'parachute', `${c.id} opened fully at ${agl(u, v).toFixed(0)} m.`); }
+      if (c.used && c.dep === 0 && res.q > 20 && res.q < ch.maxQ * 0.9 && len(airspeed(u, v)) < ch.speed && dot(v.v, v.r) < 0) { c.dep = 1; v.rev++; this.event(v, 'parachute', `${c.id} opened partially at ${(altitude(u, v) / 1000).toFixed(1)} km.`); }
+      if (c.dep === 1 && res.q < ch.maxQ * 0.24 && agl(u, v) < ch.alt) { c.dep = 2; c.limit = 0; v.rev++; this.event(v, 'parachute', `${c.id} opened fully at ${agl(u, v).toFixed(0)} m.`); }
     }
     if (res.q > 3000) { const p = v.parts.filter((x) => def(x).solar && def(x).deploys && x.dep); if (p.length) destroy(this, v, p.map((x) => x.id), `deployed solar panels torn off at ${(res.q / 1000).toFixed(1)} kPa`); }
     if (res.overheated.length && u.vessels.includes(v)) destroy(this, v, res.overheated, `overheated at ${(altitude(u, v) / 1000).toFixed(1)} km, ${len(v.v).toFixed(0)} m/s`);
@@ -139,7 +161,8 @@ export class Sim {
   private cross(v: Vessel, c: Conic): void {
     v.body = c.body; v.r = c.r; v.v = c.v; this.touch(v);
     if (!v.visited.includes(c.body)) v.visited.push(c.body);
-    // Later nodes were planned in the old frame but remain valid by time.
+    // An armed burn was aimed along the old orbit: aim it again on the new one.
+    if (v.ap?.kind === 'node' && !v.ap.data.lit) { const auto = v.ap.autoStage; startNode(this, v, v.ap.data.node); v.ap.autoStage = auto; }
     if (v.kind === 'craft') { const o = orbitOf(this.u, v), b = bodyOf(this.u, v); this.event(v, 'soi_change', `${v.name} entered the sphere of influence of ${b.name}; periapsis ${((o.pe - b.radius) / 1000).toFixed(0)} km.`, true); }
   }
 
@@ -193,7 +216,9 @@ export class Sim {
     let reason = 'time elapsed', sinceSlow = 0;
     this.halt = false; this.lastSlow = u.ut;
     if (cond?.()) return { reason: 'condition was already true', from, to: from, events: [], samples: [] };
-    const samples: Record<string, number>[] = [], every = opts.samples ? seconds / opts.samples : Infinity;
+    const samples: Record<string, number>[] = [], want = opts.samples ?? 0;
+    // Rows start dense and are thinned as the flight goes on, so an early stop still gives a full table.
+    let every = want ? Math.min(0.5, seconds / want) : Infinity;
     let nextSample = from + every, seen = mark;
     const interrupted = (): boolean => {
       if (!this.halt) return false;
@@ -211,6 +236,8 @@ export class Sim {
       if (busy.length) {
         let h = Math.min(end - u.ut, 0.05);
         for (const v of busy) { const b = bodyOf(u, v), alt = altitude(u, v); if (alt < (b.atm?.height ?? b.relief + 2000)) h = Math.min(h, 0.02); }
+        // Fix every coasting trajectory to the current instant before time moves.
+        for (const v of u.vessels) if (!v.ground && !busy.includes(v)) this.rail(v);
         for (const v of busy) { this.touch(v); if (u.vessels.includes(v)) this.step(v, h); }
         u.ut += h; sinceSlow += h;
         for (const v of [...u.vessels]) {
@@ -219,7 +246,7 @@ export class Sim {
             if (!v.ground && len(v.r) > b.soi) this.boundary(v);
             const alt = len(v.r) - b.radius;
             if (!v.ground && alt < b.relief + 3000 && (b.surface ? agl(u, v) <= 0 : alt < 0) && dot(v.v, v.r) < 0) { if (b.surface) contact(this, v); else destroy(this, v, v.parts.map((p) => p.id), `crushed inside ${b.name}`); }
-          } else if (sinceSlow >= 1 || busy.some((x) => x.body === v.body && len(sub(x.r, v.r)) < 5000)) this.settleRail(v);
+          } else this.settleRail(v);
         }
         this.pairs();
         if (sinceSlow >= 1) { for (const v of busy) if (u.vessels.includes(v) && !v.ground) this.boundary(v); this.slow(); sinceSlow = 0; }
@@ -229,6 +256,7 @@ export class Sim {
           h = Math.min(h, coastLimit(u, v));
           if (!v.ground) h = Math.min(h, this.rail(v).ev.t - u.ut);
           if (v.drive) h = Math.min(h, 60);
+          if (v.ground && v.parts.some((p) => p.on && (def(p).drill || def(p).refine))) h = Math.min(h, 10);
           if (v.nodes.length && v.nodes[0].ut + 60.5 > u.ut) h = Math.min(h, v.nodes[0].ut + 60.5 - u.ut);
         }
         if (cond && focus) h = Math.min(h, focus.ground ? 60 : Math.max(0.05, (0.01 * len(focus.r)) / Math.max(1, len(focus.v))));
@@ -247,7 +275,7 @@ export class Sim {
       }
       this.frame();
       this.watch?.(this);
-      if (focus && u.ut >= nextSample - 1e-6) { samples.push({ ut: u.ut }); nextSample += every; if (u.vessels.includes(focus)) opts.vessel && this.onSample?.(samples[samples.length - 1], focus); }
+      if (focus && u.ut >= nextSample - 1e-6) { samples.push({ ut: u.ut }); if (u.vessels.includes(focus)) this.onSample?.(samples[samples.length - 1], focus); if (samples.length >= 2 * want) { for (let i = samples.length - 2; i >= 0; i -= 2) samples.splice(i, 1); every *= 2; } nextSample = u.ut + every; }
       if (cond?.()) { reason = 'condition met'; break; }
       if (interrupted()) break;
     }

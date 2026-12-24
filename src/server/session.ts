@@ -11,13 +11,20 @@ import { TOOLS, ToolError } from './tools.ts';
 
 export const ROLES = ['director', 'pilot', 'navigator', 'engineer', 'scientist', 'observer'] as const;
 export type Role = (typeof ROLES)[number];
-export interface Client { name: string; role: Role; calls: number; errors: number }
+export interface Client { name: string; role: Role; calls: number; errors: number; /** Messages already read. */ seen: number; online: boolean }
 export interface Result { ok: boolean; text: string; data?: unknown }
 export interface LogLine { n: number; tool: string; args: unknown; from: string; role: Role; ok: boolean; ut: number; hash: string; error?: string }
 
 const RANK = { manual: 0, standard: 1, full: 2 } as const;
 /** Trims numbers to six significant digits so replies stay short; times keep their decimals. */
-const tidy = (_: string, v: unknown): unknown => (typeof v === 'number' ? (Number.isFinite(v) ? (Math.abs(v) >= 1e5 ? Math.round(v * 10) / 10 : +v.toPrecision(6)) : null) : v);
+const tidy = (_: string, v: unknown): unknown => (typeof v === 'number' ? (Number.isFinite(v) ? (Math.abs(v) < 1e-9 ? 0 : Math.abs(v) >= 1e5 ? Math.round(v * 10) / 10 : +v.toPrecision(6)) : null) : v);
+
+/** One-line argument summary for error messages. */
+function signature(input: z.ZodObject): string {
+  const j = z.toJSONSchema(input) as { properties?: Record<string, any>; required?: string[] };
+  const type = (p: any): string => p.enum ? p.enum.join('|') : p.anyOf ? p.anyOf.map(type).join(' or ') : `${p.type}${p.minimum > -1e9 || p.maximum < 1e9 ? ` ${p.minimum ?? ''}..${p.maximum ?? ''}` : ''}`;
+  return Object.entries(j.properties ?? {}).map(([k, p]) => `${k}${j.required?.includes(k) ? '' : '?'}: ${type(p)}`).join(', ') || 'none';
+}
 
 /** One mission shared by every connected client. */
 export class Session {
@@ -26,10 +33,11 @@ export class Session {
   messages: { n: number; ut: number; from: string; role: Role; to?: string; text: string }[] = [];
   clients = new Map<string, Client>();
   checkpoints = new Map<string, string>();
-  owner: Client = { name: 'local', role: 'director', calls: 0, errors: 0 };
-  calls = 0; errors = 0; toolUse: Record<string, number> = {};
+  owner: Client = { name: 'local', role: 'director', calls: 0, errors: 0, seen: 0, online: true };
+  calls = 0; errors = 0; toolUse: Record<string, number> = Object.create(null);
   /** Increments whenever a mission starts. */ serial = 0;
   locked = false;
+  /** Role of the caller being served. */ role: Role = 'director';
   logFile: string | null = null;
   private dir: string | null;
 
@@ -47,8 +55,8 @@ export class Session {
     this.sim = new Sim(u);
     def.setup?.(this.sim);
     u.events = []; this.sim.watch = track; this.sim.frames = [];
-    this.calls = 0; this.errors = 0; this.toolUse = {}; this.serial++; this.checkpoints.clear(); this.messages = [];
-    for (const c of this.clients.values()) { c.calls = 0; c.errors = 0; }
+    this.calls = 0; this.errors = 0; this.toolUse = Object.create(null); this.serial++; this.checkpoints.clear(); this.messages = [];
+    for (const c of this.clients.values()) { c.calls = 0; c.errors = 0; c.seen = 0; }
     if (this.dir) {
       mkdirSync(this.dir, { recursive: true });
       this.logFile = join(this.dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${mission}.jsonl`);
@@ -67,21 +75,22 @@ export class Session {
     this.calls++; client.calls++; this.toolUse[name] = (this.toolUse[name] ?? 0) + 1;
     const file = this.logFile, sim = this.sim, mutates = !tool?.reads;
     const save = mutates && tool ? { u: structuredClone(sim.u), designs: this.designs, messages: [...this.messages], sim } : null;
-    let res: Result;
+    let res: Result, ran = false;
     try {
-      if (!tool) throw new ToolError(`Unknown tool '${name}'.`);
+      if (!tool) throw new ToolError(`Unknown tool '${name}'. Tools: ${Object.keys(TOOLS).join(', ')}.`);
       if (tool.roles && !tool.roles.includes(client.role)) throw new ToolError(`Your role '${client.role}' may not use ${name}. Allowed roles: ${tool.roles.join(', ')}. Ask a teammate with post_message.`);
       const level = sim.u.mission.assist;
       if (tool.assist && RANK[level] < RANK[tool.assist]) throw new ToolError(`${name} needs assist level '${tool.assist}' but this mission runs at '${level}'.`);
       if (mutates && sim.u.mission.finished && !['start_mission', 'post_message', 'check_design'].includes(name)) throw new ToolError('The mission is finished. Start another with start_mission.');
       const parsed = (tool.input as z.ZodObject).strict().safeParse(args ?? {});
-      if (!parsed.success) throw new ToolError(`Invalid arguments for ${name}: ` + parsed.error.issues.slice(0, 6).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ') + `. Accepted: ${Object.keys(tool.input.shape).join(', ') || 'none'}.`);
+      if (!parsed.success) throw new ToolError(`Invalid arguments for ${name}: ` + parsed.error.issues.slice(0, 6).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ') + `. Accepted: ${signature(tool.input)}.`);
+      ran = true; this.role = client.role;
       const out = tool.run(this, parsed.data, client);
       if (mutates && name !== 'advance' && !this.sim.u.mission.finished) track(this.sim);
       res = typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: JSON.stringify(out, tidy), data: out };
     } catch (e) {
       // Undo partial changes so a failed call never alters the simulation.
-      if (save) { this.sim = save.sim; this.sim.u = save.u; this.sim.reset(); this.designs = save.designs; this.messages = save.messages; }
+      if (save && ran) { this.sim = save.sim; this.sim.u = save.u; this.sim.reset(); this.designs = save.designs; this.messages = save.messages; }
       this.errors++; client.errors++;
       const known = e instanceof ToolError || (e as Error).message?.startsWith('Expression');
       res = { ok: false, text: known ? (e as Error).message : `Internal error in ${name}: ${(e as Error).message}. The simulation was left unchanged.` };
@@ -92,13 +101,18 @@ export class Session {
       const target = this.logFile; if (name === 'start_mission') this.logFile = file; this.write(line); this.logFile = target;
       if (name === 'finish_mission' && res.ok) this.write({ report: this.report() });
     }
+    const unread = client === this.owner ? 0 : this.messages.length - client.seen;
+    if (unread > 0) res.text += `\n[${unread} unread team message${unread > 1 ? 's' : ''}: call read_messages {"since":${client.seen}}]`;
     return res;
   }
 
   join(name: string, role: Role): Client {
+    // A member who reconnects continues under the same name.
+    const old = this.clients.get(name);
+    if (old && !old.online && old.role === role) { old.online = true; return old; }
     let n = name, i = 2;
     while (this.clients.has(n)) n = `${name}-${i++}`;
-    const c: Client = { name: n, role, calls: 0, errors: 0 };
+    const c: Client = { name: n, role, calls: 0, errors: 0, seen: this.messages.length, online: true };
     this.clients.set(n, c);
     return c;
   }

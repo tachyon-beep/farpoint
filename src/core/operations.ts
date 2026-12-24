@@ -1,6 +1,6 @@
 import { type V3, add, clamp, cross, dot, len, norm, scale, sub, DEG } from './vec.ts';
-import { biome, bodyAbs, latLonDir, SOLAR_REF, surfaceHeight, terrain, toFixed } from './bodies.ts';
-import { orbitInfo } from './orbit.ts';
+import { biome, bodyAbs, latLonDir, SOLAR_REF, surfaceHeight, terrain, toFixed, toInertial } from './bodies.ts';
+import { kepler, orbitInfo } from './orbit.ts';
 import type { Universe, Vessel, VPart, ScienceData } from './types.ts';
 import { capacity, crewOf, def, draw, store, total } from './vessel.ts';
 import { altitude, bodyOf } from './telemetry.ts';
@@ -89,6 +89,33 @@ export function comms(sim: Sim): void {
   });
 }
 
+export interface LinkWindow { from: number; to: number; via: string; sunlit: number }
+/**
+ * Contact periods for a vessel, or for a surface site as if the vessel stood there, assuming nobody manoeuvres.
+ * Ends early when a vessel involved would leave its current sphere of influence or meet the ground.
+ */
+export function forecast(sim: Sim, v: Vessel, span: number, site?: { body: string; lat: number; lon: number }): { windows: LinkWindow[]; until: number; contact: number } {
+  const u = structuredClone(sim.u), me = u.vessels.find((x) => x.id === v.id)!, t0 = u.ut, all = u.vessels.filter((x) => x.kind === 'craft'), quiet = { u, event: () => undefined } as unknown as Sim;
+  if (site) { const b = u.sys.bodies[site.body], dir = latLonDir(site.lat, site.lon); me.body = site.body; me.ground = { dir, rad: b.radius + surfaceHeight(b, dir) + 2, q: [0, 0, 0, 1], splash: false, tipped: false }; }
+  const start = new Map(all.map((x) => [x.id, { r: x.r, v: x.v }]));
+  let end = t0 + span;
+  for (const x of all) if (!x.ground) end = Math.min(end, sim.horizon(x));
+  const n = 600, out: LinkWindow[] = [];
+  let cur: LinkWindow | null = null, contact = 0, lit = 0, k = 0;
+  for (let i = 0; i <= n; i++) {
+    u.ut = t0 + ((end - t0) * i) / n;
+    for (const x of all) { const b = u.sys.bodies[x.body]; if (x.ground) x.r = toInertial(b, scale(x.ground.dir, x.ground.rad), u.ut); else x.r = kepler(b.mu, start.get(x.id)!.r, start.get(x.id)!.v, u.ut - t0).r; }
+    comms(quiet);
+    if (me.link.ok) {
+      contact++;
+      if (!cur || cur.via !== me.link.via) { if (cur) { cur.sunlit = lit / k; out.push(cur); } cur = { from: u.ut, to: u.ut, via: me.link.via, sunlit: 0 }; lit = 0; k = 0; }
+      cur.to = u.ut; k++; if (sunlight(u, me) > 0) lit++;
+    } else if (cur) { cur.sunlit = lit / k; out.push(cur); cur = null; }
+  }
+  if (cur) { cur.sunlit = lit / k; out.push(cur); }
+  return { windows: out, until: end, contact: contact / (n + 1) };
+}
+
 // ---- Science ---------------------------------------------------------------------
 
 export const EXPERIMENTS: Record<string, { name: string; base: number; tx: number; ec: number; single?: boolean; where: string[]; biome: string[]; air?: boolean }> = {
@@ -161,6 +188,7 @@ export function moveCrew(sim: Sim, from: Vessel, name: string, to: Vessel, part?
   const u = sim.u, seatOf = from.parts.find((p) => p.crew.includes(name));
   if (!seatOf) throw new Error(`${name} is not aboard ${from.name}. Aboard: ${crewOf(from).join(', ') || 'nobody'}.`);
   const free = to.parts.filter((p) => (def(p).crew ?? 0) > p.crew.length && (!part || p.id === part) && p !== seatOf)[0];
+  if (part && !to.parts.some((p) => p.id === part)) throw new Error(`No part '${part}' on ${to.name}. Parts with seats: ${to.parts.filter((p) => def(p).crew).map((p) => p.id).join(', ')}.`);
   if (!free) throw new Error(`No free seat ${part ? `in ${part} ` : ''}on ${to.name}.`);
   if (from !== to) {
     const why = evaAllowed(u, from) ?? evaAllowed(u, to);
@@ -168,7 +196,7 @@ export function moveCrew(sim: Sim, from: Vessel, name: string, to: Vessel, part?
     const gap = from.body === to.body ? len(sub(to.r, from.r)) : Infinity, rel = len(sub(to.v, from.v));
     if (gap > 200 || (rel > 2 && !(from.ground && to.ground))) throw new Error(`EVA transfer needs the vessels within 200 m and 2 m/s; they are ${gap < 1e7 ? gap.toFixed(0) + ' m' : 'far'} apart at ${rel.toFixed(1)} m/s.`);
   }
-  seatOf.crew = seatOf.crew.filter((c) => c !== name); free.crew.push(name); u.crew[name] = { name, status: 'aboard', vessel: to.id };
+  seatOf.crew = seatOf.crew.filter((c) => c !== name); free.crew.push(name); u.crew[name] = { name, status: 'aboard', vessel: to.id, been: [...new Set([...(u.crew[name].been ?? []), ...from.visited])] };
   // Samples travel with the crew member.
   if (from !== to) { free.data.push(...seatOf.data.filter((d) => !free.data.some((x) => x.subject === d.subject))); seatOf.data = []; }
   sim.touch(from); sim.touch(to);
@@ -183,11 +211,11 @@ export function recover(sim: Sim, v: Vessel): string {
   const dir = norm(toFixed(b, v.r, u.ut)), arc = Math.acos(clamp(dir[0], -1, 1)) * b.radius, k = clamp(0.98 - arc / 2.2e6, 0.1, 0.98), refund = costOf(v) * k;
   let sci = 0;
   for (const p of v.parts) for (const d of p.data) sci += credit(sim, d, 1, 'returned');
-  const crew = crewOf(v);
+  const crew = crewOf(v), been = new Set([...v.visited, ...crew.flatMap((c) => u.crew[c].been ?? [])]);
   for (const c of crew) u.crew[c] = { name: c, status: 'recovered' };
   u.recovered += refund; u.flags[`recovered:${v.id}`] = u.ut;
-  for (const x of v.visited) u.flags[`returned:${x}`] = u.ut;
-  if (crew.length) for (const x of v.visited) u.flags[`crew_returned:${x}`] = u.ut;
+  if (v.launched !== null) for (const x of v.visited) u.flags[`returned:${x}`] = u.ut;
+  if (crew.length && v.launched !== null) for (const x of been) u.flags[`crew_returned:${x}`] = u.ut;
   sim.remove(v);
   const msg = `Recovered ${v.name}: ${refund.toFixed(0)} funds, ${sci.toFixed(1)} science${crew.length ? ', crew ' + crew.join(', ') + ' safe' : ''}.`;
   sim.event(v, 'recovered', msg, true);

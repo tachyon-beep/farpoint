@@ -35,3 +35,10 @@ The simulator SHALL report mass, cost, thrust-to-weight, burn time and vacuum an
 #### Scenario: Single stage
 - **WHEN** a one-stage vehicle is analysed
 - **THEN** delta-v equals the rocket equation within 1%
+
+### Requirement: Released payloads
+Design analysis SHALL report the mass and delta-v of controllable craft released during staging.
+
+#### Scenario: Lander and relay
+- **WHEN** a design releases a craft with its own probe core and engine
+- **THEN** that craft is listed with its own delta-v

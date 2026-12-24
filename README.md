@@ -1,0 +1,104 @@
+# Farpoint
+
+A deterministic space-flight simulator for finding out whether a language model, or a team of them, can plan and fly space missions. Comparable in depth to Kerbal Space Program: build a rocket from parts, launch it, plan transfers, rendezvous, dock, land, do science, and bring the crew home. Every action goes through an MCP server.
+
+Simulated time moves only when a client asks for it, so model latency never affects the outcome.
+
+## Run it
+
+Needs Node 24 or newer.
+
+```sh
+npm install
+npm test                 # physics, tools, MCP, replay, all reference missions
+npm run reference        # scripted solutions, one line per mission
+npm run serve            # viewer at http://localhost:8420, MCP at /mcp
+```
+
+### Connect one model (stdio)
+
+```json
+{
+  "mcpServers": {
+    "farpoint": {
+      "command": "node",
+      "args": ["/path/to/this/repo/src/cli.ts", "mcp", "--mission", "luma-lander", "--assist", "standard", "--lock", "--view", "8420"]
+    }
+  }
+}
+```
+
+`--view` also serves the browser viewer so you can watch. `--lock` stops the model from switching missions.
+
+### Connect a team (HTTP)
+
+```sh
+node src/cli.ts serve --mission farside --assist standard --lock
+```
+
+Each member connects to `http://localhost:8420/mcp?name=<name>&role=<role>`. All share one mission and one clock.
+
+| Role | May do |
+|---|---|
+| director | everything |
+| pilot | fly, advance time, plan, science |
+| navigator | plan burns, set targets |
+| engineer | design, launch, operate parts, recover |
+| scientist | experiments and crew |
+| observer | read only |
+
+### Let the runner drive a model
+
+```sh
+ANTHROPIC_API_KEY=... node src/cli.ts play --mission orbit --assist manual --model <model-id>
+OPENAI_API_KEY=...    node src/cli.ts play --mission farside --provider openai --model <model-id> --team director,navigator
+```
+
+`--base-url` points at any compatible endpoint. `--repeat 5` runs seeds 1 to 5. Results and full transcripts go to `runs/`.
+
+## Missions
+
+| Id | Tier | Goal |
+|---|---|---|
+| hop, space | 1 | Suborbital crewed flights |
+| orbit, crew-orbit | 2 | Satellite to 100 km; crew to orbit and back |
+| sync, constellation | 3 | Stationary relay; three relays 120 degrees apart |
+| docking, luma-flyby | 3 | Visit a station; pass close to the near moon |
+| rescue, luma-lander, lifeboat | 4 | Stranded crew; soft landing; crippled ship mid-flight |
+| farside, luma-crew, pip-sample, rusk-orbit | 5 | Relay plus far-side landing; crewed landing; sample return; another planet |
+| rusk-lander, grand-tour | 6 | Landing in thin air; gas giant and its moons |
+| sandbox | - | No goals, checkpoints allowed |
+
+## Difficulty
+
+`--assist` sets which tools exist for the model, not what it is told.
+
+| Level | Adds | Score factor |
+|---|---|---|
+| manual | controls, flight programs, node prediction | 1.0 |
+| standard | node execution, transfer planner, optimiser, landing and link forecasts | 0.9 |
+| full | ascent, landing, rendezvous and docking autopilots | 0.75 |
+
+`--seed` changes where planets and moons are, so launch windows and lighting cannot be memorised. The star system and parts are original for the same reason.
+
+## Scoring
+
+Out of 100: 85 for objectives, 10 for cost and 5 for time against par once every objective is done, minus 20 per crew member lost. The report also lists tool calls, errors, propellant, launches and a state hash. `adjustedScore` applies the assist factor.
+
+## Logs and replay
+
+Every session writes a JSONL log with the state hash after each call. `node src/cli.ts replay <log>` flies it again and checks every hash. Results are reproducible on the same Node version.
+
+## What is simulated
+
+- Patched-conic gravity in a system of one star, 6 planets and 8 moons, with terrain, oceans, atmospheres and biomes
+- 6-axis vehicle motion, staging, propellant flow and fuel lines, isp by pressure, gimbal, fins, reaction wheels, RCS
+- Drag, lift, Mach effects, stability, entry heating, ablation, parachutes, touchdown, tipping and break-up
+- Power and shadow, radio range and line of sight with relays, science by place, crew and EVA, docking, mining, rovers
+- Any number of vessels at once, including boosters and relays
+
+Left out: gravity from several bodies at once, structural flex, detailed aerodynamics, signal delay, a drag-and-drop editor.
+
+## Layout
+
+`src/core` simulation, `src/missions` missions and scoring, `src/server` tools and MCP, `src/eval` reference solutions and model runner, `viewer` browser client, `openspec` specifications.

@@ -16,7 +16,7 @@ export interface VPart {
   temp: number;
   /** Engine or generator running. */ on: boolean;
   /** 0 stowed, 1 deployed (parachute: semi-open), 2 parachute fully open, 3 parachute cut. */ dep: number;
-  limit: number; crew: string[]; data: ScienceData[]; used: boolean;
+  /** Thrust limit; for a fully open parachute, how far the canopy has filled. */ limit: number; crew: string[]; data: ScienceData[]; used: boolean;
   /** Present on the surviving port of a docked pair. */
   dock?: { other: string; name: string; id: string; stages: string[][]; fuelLines: [string, string][]; kind: Vessel['kind'] };
   /** Port will not capture before this time. */ cool?: number;
@@ -49,10 +49,10 @@ export interface Vessel extends Craft {
 }
 
 export interface SimEvent { ut: number; vessel?: string; type: string; msg: string; critical?: boolean }
-export interface CrewMember { name: string; status: 'aboard' | 'available' | 'lost' | 'recovered'; vessel?: string }
+export interface CrewMember { name: string; status: 'aboard' | 'available' | 'lost' | 'recovered'; vessel?: string; /** Places reached aboard earlier vessels. */ been?: string[] }
 
 export interface Universe {
-  ut: number; sys: System; vessels: Vessel[]; events: SimEvent[]; nextId: number;
+  ut: number; sys: System; vessels: Vessel[]; events: SimEvent[]; nextId: number; nextDebris: number;
   crew: Record<string, CrewMember>;
   science: { total: number; subjects: Record<string, number>; log: { ut: number; title: string; value: number; how: string }[] };
   spent: number; recovered: number; propellant: number; launches: number; flags: Record<string, number>;

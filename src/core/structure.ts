@@ -1,5 +1,5 @@
 import { type V3, add, cross, dot, len, norm, qaxis, qconj, qmul, qnorm, qrot, scale, sub } from './vec.ts';
-import { surfaceHeight, terrain, toFixed, slope } from './bodies.ts';
+import { surfaceHeight, surfaceNormal, terrain, toFixed, toInertial } from './bodies.ts';
 import type { Universe, Vessel, VPart, Craft } from './types.ts';
 import { crewOf, def, dropped, hasProbe, massProps, subtree, topo } from './vessel.ts';
 import { airspeed, bodyOf, noseOf, portPose, portSide } from './telemetry.ts';
@@ -45,14 +45,14 @@ function regroup(sim: Sim, v: Vessel, groups: VPart[][], kick: number): Vessel[]
   crafts.forEach((c, i) => {
     const off = sub(mps[i].com, com0), rOff = qrot(q0, off), spinV = qrot(q0, cross(w0, off));
     const dirL = len(off) > 1e-6 ? norm(off) : ([0, 0, 1] as V3), dv = scale(qrot(q0, dirL), kick * (1 - mps[i].m / M));
-    const target = i === 0 ? v : newVessel(u, c, '', 'debris', v.body);
+    const controllable = c.parts.some((p) => def(p).probe || def(p).crew);
+    const target = i === 0 ? v : newVessel(u, c, '', 'debris', v.body, controllable ? undefined : `d${u.nextDebris++}`);
     if (i === 0) Object.assign(v, c);
     else {
-      const controllable = c.parts.some((p) => def(p).probe || p.crew.length || def(p).crew);
       target.kind = controllable ? 'craft' : 'debris';
       const n = u.vessels.filter((x) => x.name.startsWith(v.name)).length;
       target.name = controllable ? `${v.name} ${String.fromCharCode(65 + (n % 26))}` : `${v.name} debris`;
-      target.launched = v.launched; target.visited = [...v.visited]; target.link = { ...v.link }; target.throttle = 0; target.rcs = v.rcs;
+      target.launched = v.launched; target.visited = [...v.visited]; target.link = { ...v.link }; target.throttle = 0;
       target.q = [...q0]; target.w = [...w0];
     }
     target.r = add(r0, rOff); target.v = add(add(v0, spinV), v.ground ? [0, 0, 0] : dv);
@@ -67,7 +67,7 @@ function regroup(sim: Sim, v: Vessel, groups: VPart[][], kick: number): Vessel[]
     if (n.kind === 'debris' && (airborne || v.ground)) continue;
     u.vessels.push(n);
     for (const p of n.parts) for (const c of p.crew) if (u.crew[c]) u.crew[c].vessel = n.id;
-    if (n.kind === 'craft') sim.event(n, 'separated', `${n.name} (${n.id}) is now a separate vessel.`);
+    if (n.kind === 'craft') { const list = (x: Vessel): string => x.parts.slice(0, 5).map((p) => p.id).join(', ') + (x.parts.length > 5 ? `, +${x.parts.length - 5} more` : ''); sim.event(n, 'separated', `${n.name} (${n.id}: ${list(n)}) is now a separate vessel; ${v.id} keeps ${list(v)}.`); }
   }
   const junk = u.vessels.filter((x) => x.kind === 'debris');
   if (junk.length > 25) sim.remove(junk[0]);
@@ -153,10 +153,10 @@ export function contact(sim: Sim, v: Vessel): void {
       continue;
     }
     const g = b.mu / dot(v.r, v.r), h = -z, foot = legs.length >= 3 ? Math.min(...legs.map((l) => Math.hypot(l.p.pos[0], l.p.pos[1]) + 0.35 * l.leg!.reach)) * 0.8 : Math.max(...touch.map((l) => Math.hypot(l.p.pos[0], l.p.pos[1]) + def(l.p).d / 2));
-    const lean = Math.acos(Math.min(1, Math.abs(c) > 1 ? 1 : c)), hill = (slope(b, dir) * Math.PI) / 180, limit = Math.atan2(foot, h);
+    const lean = Math.acos(Math.min(1, Math.abs(c) > 1 ? 1 : c)), normal = water ? up : toInertial(b, surfaceNormal(b, dir), u.ut), hill = Math.acos(Math.min(1, dot(normal, up))), limit = Math.atan2(foot, h);
     const tipped = !water && (Math.max(lean, hill) > limit || (hs * hs) / 2 > g * (Math.hypot(foot, h) - h) + 0.5);
     const cause = lean > limit ? `tilt of ${(lean * 57.3).toFixed(0)} deg` : hill > limit ? `${(hill * 57.3).toFixed(0)} deg slope` : `${hs.toFixed(1)} m/s sideways drift`;
-    const nose1: V3 = tipped ? norm(cross(up, len(cross(nose, up)) > 1e-3 ? cross(nose, up) : [0, 0, 1])) : up;
+    const nose1: V3 = tipped ? norm(cross(up, len(cross(nose, up)) > 1e-3 ? cross(nose, up) : [0, 0, 1])) : normal;
     const turn = cross(nose, nose1), k = len(turn), ang = Math.atan2(k, dot(nose, nose1));
     const q = k > 1e-9 ? qnorm(qmul(qaxis(scale(turn, 1 / k), ang), v.q)) : v.q;
     const height = tipped ? topo(v).maxR : mp.com[2] - topo(v).bottomZ;
@@ -167,7 +167,7 @@ export function contact(sim: Sim, v: Vessel): void {
     if (!v.visited.includes(b.id + ':landed')) v.visited.push(b.id + ':landed');
     sim.touch(v); sim.pin(v);
     const at = sim.where(v);
-    sim.event(v, water ? 'splashdown' : 'landed', `${v.name} ${water ? 'splashed down' : tipped ? 'landed but TIPPED OVER (' + cause + ')' : 'landed'} on ${b.name} at ${at.lat.toFixed(3)}, ${at.lon.toFixed(3)} (${at.biome}), touchdown ${v0.toFixed(1)} m/s vertical, ${hs.toFixed(1)} m/s horizontal.`, true);
+    sim.event(v, water ? 'splashdown' : 'landed', `${v.name} ${water ? 'splashed down' : tipped ? 'landed but TIPPED OVER (' + cause + ')' : 'landed'} on ${b.name} at ${at.lat.toFixed(3)}, ${at.lon.toFixed(3)} (${at.biome}), touchdown ${v0.toFixed(1)} m/s vertical, ${hs.toFixed(1)} m/s horizontal.${b.id === u.sys.home ? ' Use recover_vessel to bring it home.' : ''}`, true);
     return;
   }
 }
@@ -227,7 +227,14 @@ export function undock(sim: Sim, v: Vessel, port: string): Vessel {
   host.id = hostId; host.name = hostName; visitor.id = d.id; visitor.name = d.name;
   for (const x of [host, visitor]) for (const q of x.parts) for (const c of q.crew) if (u.crew[c]) u.crew[c].vessel = x.id;
   visitor.stages = d.stages.map((s) => s.filter((id) => visitor.parts.some((x) => x.id === id))).filter((s) => s.length);
-  visitor.fuelLines = d.fuelLines; visitor.rev++;
+  visitor.fuelLines = d.fuelLines;
+  // Part ids that were prefixed to stay unique go back to their own names.
+  const own = (id: string): string => (id.startsWith(d.id + ':') ? id.slice(d.id.length + 1) : id);
+  if (new Set(visitor.parts.map((x) => own(x.id))).size === visitor.parts.length) {
+    for (const x of visitor.parts) { x.id = own(x.id); if (x.parent) x.parent = own(x.parent); if (x.dock) x.dock.other = own(x.dock.other); }
+    visitor.stages = visitor.stages.map((l) => l.map(own)); visitor.fuelLines = visitor.fuelLines.map(([x, y]) => [own(x), own(y)]);
+  }
+  visitor.rev++; host.rev++; host.att = visitor.att = null; host.settled = visitor.settled = true;
   sim.event(v, 'undocked', `${n.name} (${n.id}) undocked from ${v.name} (${v.id}).`);
   return n;
 }

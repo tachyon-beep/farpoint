@@ -35,3 +35,10 @@ Multiple HTTP clients SHALL share one mission with names, roles and a message lo
 #### Scenario: Role limits
 - **WHEN** an observer issues a flight command
 - **THEN** the call is refused
+
+### Requirement: Unread message notice
+Team members SHALL be told of unread team messages in the results of their other calls.
+
+#### Scenario: Message while busy
+- **WHEN** one member posts and another then calls any tool
+- **THEN** the second member's result states how many messages are unread

@@ -1,7 +1,7 @@
 import { DEG, TAU, type V3 } from './vec.ts';
 import { PARTS } from './parts.ts';
 import type { Craft, VPart } from './types.ts';
-import { analyse, crewOf, def, hasProbe, massProps, seats, staticMargin, topo, type StageReport } from './vessel.ts';
+import { analyse, crewOf, def, hasProbe, massProps, seats, staticMargin, subtree, topo, type StageReport } from './vessel.ts';
 
 export interface DesignPart {
   id: string; part: string;
@@ -14,12 +14,14 @@ export interface DesignPart {
 export interface Design { name: string; description?: string; parts: DesignPart[]; stages?: string[][]; fuelLines?: [string, string][] }
 export interface DesignReport {
   ok: boolean; errors: string[]; warnings: string[];
-  summary?: { mass: number; cost: number; height: number; width: number; parts: number; crewCapacity: number; uncrewedControl: boolean; staticMargin: number; dvVacTotal: number };
+  summary?: { mass: number; cost: number; crewIncluded: number; height: number; width: number; parts: number; crewCapacity: number; uncrewedControl: boolean; staticMargin: number; dvVacTotal: number };
   stages?: StageReport[]; staging?: string[][];
+  /** Controllable craft released on the way, with their own delta-v. */
+  payloads?: { released_in_stage: number; parts: string[]; mass: number; dvVac: number }[];
 }
 
 const near = (id: string): string => {
-  const score = (a: string, b: string): number => { let s = 0; for (const tok of a.split(/[^a-z0-9]+/)) if (tok && b.includes(tok)) s += tok.length; return s; };
+  const score = (a: string, b: string): number => { let s = 0; for (const tok of a.split(/[^a-z0-9]+/)) if (tok && b.includes(tok)) s += tok.length; for (const tok of b.split(/[^a-z0-9]+/)) if (tok.length > 2 && a.includes(tok)) s += tok.length; return s; };
   const q = id.toLowerCase(), best = Object.values(PARTS).map((p) => ({ id: p.id, s: score(q, (p.id + ' ' + p.name + ' ' + p.cat).toLowerCase()) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 4);
   return best.length ? ` Did you mean ${best.map((b) => b.id).join(', ')}?` : ' Use list_parts to see valid ids.';
 };
@@ -128,9 +130,12 @@ export const costOf = (c: Craft): number => c.parts.reduce((s, p) => {
   return s + d.cost + full * ((p.res.methalox ?? 0) * 0.05 + (p.res.lh2 ?? 0) * 0.3);
 }, 0);
 
-export function check(d: Design): DesignReport & { craft?: Craft } {
+/** Validates and analyses a design. `crew` seats are filled for the figures; the returned craft is empty. */
+export function check(d: Design, crew?: number): DesignReport & { craft?: Craft } {
   const { craft, errors } = build(d);
   if (!craft) return { ok: false, errors, warnings: [] };
+  let aboard = crew ?? (hasProbe(craft) ? 0 : 1);
+  for (const p of craft.parts) while (aboard > 0 && p.crew.length < (def(p).crew ?? 0)) { p.crew.push(`seat ${aboard}`); aboard--; }
   const warnings: string[] = [], stages = analyse(craft), t = topo(craft), mp = massProps(craft), n = seats(craft);
   const has = (f: (p: VPart) => unknown): boolean => craft.parts.some(f);
   if (!n && !hasProbe(craft)) errors.push('No crewed or probe command part: the vessel could not be controlled.');
@@ -159,10 +164,33 @@ export function check(d: Design): DesignReport & { craft?: Craft } {
   if (!has((p) => def(p).solar || def(p).gen)) warnings.push('No power generation: charge will run out on long flights.');
   const lines = craft.parts.filter((p) => !p.parent).length;
   if (lines !== 1) errors.push('Internal error: design is not a single tree.');
-  const width = 2 * t.maxR;
+  const payloads: NonNullable<DesignReport['payloads']> = [];
+  let main: Craft = { ...craft, parts: craft.parts.map((p) => ({ ...p })), stages: craft.stages.map((s) => [...s]) };
+  craft.stages.forEach((ids, i) => {
+    for (const id of ids) {
+      const p = main.parts.find((x) => x.id === id);
+      if (!p || !def(p).decouple) continue;
+      const gone = new Set(subtree(main, id)), out = main.parts.filter((x) => gone.has(x)), own = new Set(out.map((x) => x.id));
+      main = { ...main, parts: main.parts.filter((x) => !gone.has(x)), rev: main.rev + 1 };
+      if (!out.some((x) => def(x).probe || def(x).crew)) continue;
+      const c: Craft = { parts: out, fuelLines: craft.fuelLines, rev: 0, stages: craft.stages.slice(i + 1).map((s) => s.filter((x) => own.has(x))) };
+      for (const x of out) if (ids.includes(x.id) && def(x).engine) x.on = true;
+      payloads.push({ released_in_stage: i + 1, parts: out.map((x) => x.id), mass: massProps(c).m, dvVac: analyse(c, true).reduce((s, x) => s + x.dvVac, 0) });
+    }
+  });
+  const off = Math.hypot(mp.com[0], mp.com[1]);
+  if (off > 0.02 * Math.max(1, t.maxR)) warnings.push(`Centre of mass is ${(off * 100).toFixed(0)} cm off the axis: thrust will turn the vehicle. Balance side parts (count: 2 or more).`);
+  const legs = craft.parts.filter((p) => def(p).leg && !def(p).wheel);
+  if (legs.length) {
+    const foot = Math.min(...legs.map((p) => p.pos[2] - def(p).leg!.reach)), host = t.region.get(legs[0].id), low = craft.parts.filter((p) => def(p).engine && t.region.get(p.id) === host).map((p) => ({ id: p.id, z: p.pos[2] - def(p).h / 2 })).sort((a, b) => a.z - b.z)[0];
+    if (low && low.z < foot) warnings.push(`Deployed legs end ${(foot - low.z).toFixed(2)} m above the bottom of '${low.id}': the engine touches down first. Lower the legs or use longer ones.`);
+    if (legs.length < 3) warnings.push('Fewer than three legs cannot support a landing.');
+  }
+  const width = 2 * t.maxR, seated = crewOf(craft).length;
+  for (const p of craft.parts) p.crew = [];
   return {
-    ok: !errors.length, errors, warnings, craft, staging: craft.stages, stages,
-    summary: { mass: mp.m, cost: Math.round(costOf(craft)), height: t.topZ - t.bottomZ, width, parts: craft.parts.length, crewCapacity: n, uncrewedControl: hasProbe(craft), staticMargin: margin, dvVacTotal: stages.reduce((s, x) => s + x.dvVac, 0) },
+    ok: !errors.length, errors, warnings, craft, staging: craft.stages, stages, ...(payloads.length ? { payloads } : {}),
+    summary: { mass: mp.m, cost: Math.round(costOf(craft)), crewIncluded: seated, height: t.topZ - t.bottomZ, width, parts: craft.parts.length, crewCapacity: n, uncrewedControl: hasProbe(craft), staticMargin: margin, dvVacTotal: stages.reduce((s, x) => s + x.dvVac, 0) },
   };
 }
 export { crewOf };

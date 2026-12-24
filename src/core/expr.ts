@@ -4,6 +4,8 @@ export interface Compiled { run: (get: Getter) => number; names: string[] }
 
 const D = Math.PI / 180;
 const FN: Record<string, [min: number, max: number, f: (...a: number[]) => number]> = {
+  // No prototype: names such as 'constructor' must not resolve.
+  __proto__: null as never,
   sin: [1, 1, (x) => Math.sin(x * D)], cos: [1, 1, (x) => Math.cos(x * D)], tan: [1, 1, (x) => Math.tan(x * D)],
   asin: [1, 1, (x) => Math.asin(Math.max(-1, Math.min(1, x))) / D], acos: [1, 1, (x) => Math.acos(Math.max(-1, Math.min(1, x))) / D],
   atan2: [2, 2, (y, x) => Math.atan2(y, x) / D], sqrt: [1, 1, (x) => Math.sqrt(Math.max(0, x))], abs: [1, 1, Math.abs],

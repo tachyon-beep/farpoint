@@ -58,15 +58,15 @@ async function body(req: IncomingMessage): Promise<unknown> {
 }
 
 /** Serves MCP at /mcp, the JSON API at /api and the viewer at /. Listens on localhost only unless a host is given. */
-export function serveHttp(s: Session, port: number, host = '127.0.0.1'): Promise<HttpServer> {
-  const links = new Map<string, StreamableHTTPServerTransport>(), viewer: Client = { name: 'viewer', role: 'director', calls: 0, errors: 0 }, callers = new Map<string, Client>();
-  const local = host === '127.0.0.1' || host === 'localhost';
+export function serveHttp(s: Session, port: number, host = '127.0.0.1', allow: string[] = []): Promise<HttpServer> {
+  const links = new Map<string, StreamableHTTPServerTransport>(), viewer: Client = { name: 'viewer', role: 'director', calls: 0, errors: 0, seen: 0, online: true }, callers = new Map<string, Client>();
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://x'), json = (code: number, o: unknown): void => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(o)); };
     // Reject cross-site and DNS-rebinding requests: pages elsewhere must not fly the mission.
     const from = req.headers.origin, at = req.headers.host ?? '';
     if (from && new URL(from).host !== at) return json(403, { error: 'cross-origin requests are not allowed' });
-    if (local && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(at)) return json(403, { error: 'unexpected host header' });
+    const hostname = at.replace(/:\d+$/, '');
+    if (!/^(\d+\.\d+\.\d+\.\d+|localhost|\[[0-9a-f:]+\])$/i.test(hostname) && !allow.includes(hostname)) return json(403, { error: `host '${hostname}' is not allowed; start the server with --allow-host ${hostname}` });
     const role = (url.searchParams.get('role') ?? 'director') as Role, name = url.searchParams.get('name') ?? role;
     if (!ROLES.includes(role)) return json(400, { error: `role must be one of ${ROLES.join(', ')}` });
     if (url.pathname === '/mcp') {
@@ -75,10 +75,13 @@ export function serveHttp(s: Session, port: number, host = '127.0.0.1'): Promise
       if (id && !t) return json(404, { jsonrpc: '2.0', error: { code: -32001, message: 'Unknown MCP session' }, id: null });
       if (!t) {
         if (req.method !== 'POST') return json(400, { jsonrpc: '2.0', error: { code: -32000, message: 'Initialise first' }, id: null });
-        const link = new StreamableHTTPServerTransport({ sessionIdGenerator: randomUUID, enableJsonResponse: true, onsessioninitialized: (sid) => { links.set(sid, link); } });
-        link.onclose = () => { if (link.sessionId) links.delete(link.sessionId); };
-        await mcpFor(s, s.join(name, role)).connect(link as Parameters<ReturnType<typeof mcpFor>['connect']>[0]);
-        t = link;
+        const first = await body(req) as { method?: string } | { method?: string }[] | undefined;
+        if (!(Array.isArray(first) ? first : [first]).some((m) => m?.method === 'initialize')) return json(400, { jsonrpc: '2.0', error: { code: -32000, message: 'Initialise first' }, id: null });
+        const who = s.join(name, role), link = new StreamableHTTPServerTransport({ sessionIdGenerator: randomUUID, enableJsonResponse: true, onsessioninitialized: (sid) => { links.set(sid, link); } });
+        link.onclose = () => { if (link.sessionId) links.delete(link.sessionId); who.online = false; };
+        await mcpFor(s, who).connect(link as Parameters<ReturnType<typeof mcpFor>['connect']>[0]);
+        await link.handleRequest(req, res, first);
+        return;
       }
       await t.handleRequest(req, res, req.method === 'POST' ? await body(req) : undefined);
       return;
@@ -91,6 +94,7 @@ export function serveHttp(s: Session, port: number, host = '127.0.0.1'): Promise
       const b = (await body(req)) as { name: string; args?: unknown };
       let who = viewer;
       if (url.searchParams.has('name') || url.searchParams.has('role')) { const k = `${name}/${role}`; who = callers.get(k) ?? s.join(name, role); callers.set(k, who); }
+      who.seen = who === viewer ? s.messages.length : who.seen;
       const r = s.call(b.name, b.args, who);
       return json(200, { ...r, data: r.data ?? null });
     }
@@ -100,6 +104,6 @@ export function serveHttp(s: Session, port: number, host = '127.0.0.1'): Promise
     try { const f = await readFile(join(ROOT, rel)); res.writeHead(200, { 'content-type': TYPES[extname(rel)], 'cache-control': 'no-cache' }).end(f); }
     catch { json(404, { error: rel.startsWith('dist') ? 'viewer not built: run npm run build:viewer' : 'not found' }); }
   };
-  const srv = createServer((req, res) => { handle(req, res).catch((e: Error) => { if (!res.headersSent) res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); }); });
+  const srv = createServer((req, res) => { handle(req, res).catch((e: Error) => { if (!res.headersSent) res.writeHead(400, { 'content-type': 'application/json', connection: 'close' }); res.end(JSON.stringify({ error: e.message })); }); });
   return new Promise((ok, no) => { srv.once('error', no); srv.listen(port, host, () => ok(srv)); });
 }

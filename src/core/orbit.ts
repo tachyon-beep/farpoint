@@ -31,19 +31,23 @@ export function kepler(mu: number, r0: V3, v0: V3, dt: number): { r: V3; v: V3 }
     x = s * Math.sqrt(-a) * Math.log((-2 * mu * alpha * dt) / (rm * vr + s * Math.sqrt(-mu * a) * (1 - rm * alpha)));
     if (!Number.isFinite(x)) x = (sq * dt) / rm;
   } else x = (sq * dt) / rm;
-  // Laguerre-Conway iteration: converges from poor starts on every conic.
+  // Laguerre-Conway iteration, kept inside a bracket: the equation is monotonic, so it cannot diverge.
   const target = sq * dt, k = (rm * vr) / sq, n = 5;
-  let c = 0, s = 0, z = 0;
-  for (let i = 0; i < 60; i++) {
+  let c = 0, s = 0, z = 0, lo = dt > 0 ? 0 : -Infinity, hi = dt > 0 ? Infinity : 0;
+  const inside = (y: number): number => (y > lo && y < hi ? y : lo === -Infinity ? hi * 2 - 1e-3 : hi === Infinity ? lo * 2 + 1e-3 : (lo + hi) / 2);
+  x = inside(x);
+  for (let i = 0; i < 200; i++) {
     z = alpha * x * x;
     [c, s] = stumpff(z);
     const f = k * x * x * c + (1 - alpha * rm) * x * x * x * s + rm * x - target;
+    if (!Number.isFinite(f)) { if (x > 0) hi = x; else lo = x; x = (lo + hi) / 2; continue; }
+    if (f > 0) hi = x; else lo = x;
     const f1 = k * x * (1 - z * s) + (1 - alpha * rm) * x * x * c + rm;
     const f2 = k * (1 - z * c) + (1 - alpha * rm) * x * (1 - z * s);
     const disc = Math.sqrt(Math.abs((n - 1) * (n - 1) * f1 * f1 - n * (n - 1) * f * f2));
     const dx = (n * f) / (f1 + (f1 >= 0 ? disc : -disc));
-    x -= dx;
-    if (Math.abs(dx) < 1e-11 * Math.max(1, Math.abs(x))) break;
+    if (Math.abs(dx) < 1e-11 * Math.max(1, Math.abs(x))) { x -= dx; break; }
+    x = inside(x - dx);
   }
   z = alpha * x * x;
   [c, s] = stumpff(z);

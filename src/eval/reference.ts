@@ -8,7 +8,8 @@ class Pilot {
   s: Session; v = '';
   constructor(s: Session) { this.s = s; }
   do(tool: string, args: Record<string, unknown> = {}): any {
-    const r = this.s.call(tool, args);
+    let r = this.s.call(tool, args);
+    if (!r.ok && r.text.startsWith('NO SIGNAL')) { this.until('link == 1', 1e6); r = this.s.call(tool, args); }
     if (!r.ok) throw new Error(`${tool}: ${r.text}`);
     return r.data;
   }
@@ -98,8 +99,8 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
   orbit: { assist: 'manual', fly: (p) => { p.launch('Courier'); p.my('upload_program', { program: ASCENT(100000) }); p.finish(); } },
   'crew-orbit': { assist: 'standard', fly: (p) => {
     p.launch('Pathfinder'); p.my('upload_program', { program: ASCENT(90000) }); p.finish();
-    // Burn where the entry arc ends at the launch site: about 105 degrees of longitude downrange.
-    p.until('longitude > -120 && longitude < -118', 9000); p.node('plan_maneuver', { kind: 'set_periapsis', at: 'now', value: 28000 }); p.home();
+    // Burn where the entry arc ends at the launch site: about 135 degrees of longitude downrange.
+    p.until('longitude > -137 && longitude < -135', 9000); p.node('plan_maneuver', { kind: 'set_periapsis', at: 'now', value: 28000 }); p.home();
   } },
   sync: { assist: 'full', fly: (p) => {
     p.launch('Courier'); p.ascend(100000);
@@ -145,7 +146,8 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
   } },
   'luma-lander': { assist: 'full', fly: (p) => {
     p.launch('Prospector'); p.ascend(90000); p.node('plan_transfer', { target: 'luma', periapsis: 25000 }); p.trim('luma', 25000, 3600);
-    p.until('apoapsis > 1e29 && altitude < 2000000', 2e5); p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.until('link == 1'); p.my('autopilot', { mode: 'land' }); p.finish(20000);
+    p.until('apoapsis > 1e29 && altitude < 2000000', 2e5); p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.until('link == 1'); const face = p.do('get_body', { body: 'luma' }).longitude_facing_parent, site = p.do('get_body', { body: 'luma', latitude: 0, longitude: face, range: 5 }).terrain.gentlest_sites[0];
+    p.my('autopilot', { mode: 'land', latitude: site.latitude, longitude: site.longitude }); p.finish(20000);
     p.my('science', { action: 'run' }); p.until('link == 1', 2e5); p.my('science', { action: 'transmit' });
   } },
   'luma-crew': { assist: 'full', fly: (p) => {
@@ -181,13 +183,13 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
   } },
   'pip-sample': { assist: 'full', fly: (p) => {
     p.launch({ name: 'Icebreaker', parts: [
-      { id: 'core', part: 'probe-m' }, { id: 'chute', part: 'chute-nose', on: 'core', at: 'top' }, { id: 'thermo', part: 'thermometer', on: 'core', at: 'side' }, { id: 'grav', part: 'gravimeter', on: 'core', at: 'side', angle: 90 }, { id: 'ant', part: 'ant-s', on: 'core', at: 'side', angle: 180 }, { id: 'bat', part: 'bat-s', on: 'core', at: 'side', angle: 270 },
+      { id: 'core', part: 'probe-m' }, { id: 'chute', part: 'chute-nose', on: 'core', at: 'top' }, { id: 'thermo', part: 'thermometer', on: 'core', at: 'side' }, { id: 'grav', part: 'gravimeter', on: 'core', at: 'side', angle: 90 }, { id: 'ant', part: 'ant-s', on: 'core', at: 'side', angle: 180 }, { id: 'bat', part: 'bat-s', on: 'core', at: 'side', count: 4, angle: 240, offset: 0.05 },
       { id: 'shield', part: 'shield-m', on: 'core' }, { id: 'sep3', part: 'dec-m', on: 'shield' }, { id: 'tankL', part: 'tank-m-2000', on: 'sep3' }, { id: 'engL', part: 'eng-loft', on: 'tankL' }, { id: 'leg', part: 'leg-m', on: 'tankL', at: 'side', count: 4, offset: -0.5 }, { id: 'solar', part: 'solar-s', on: 'tankL', at: 'side', count: 6, angle: 20, offset: 0.4 },
       { id: 'sep2', part: 'dec-m', on: 'engL' }, { id: 'tank2', part: 'tank-m-4000', on: 'sep2' }, { id: 'eng2', part: 'eng-loft', on: 'tank2' }, { id: 'sep1', part: 'dec-m', on: 'eng2' }, { id: 'tank1', part: 'tank-m-4000', on: 'sep1' }, { id: 'tank1b', part: 'tank-m-4000', on: 'tank1' }, { id: 'eng1', part: 'eng-swivel', on: 'tank1b' },
       { id: 'fin', part: 'fin-m', on: 'tank1b', at: 'side', count: 4, offset: -1.5 }, { id: 'sideDec', part: 'dec-side', on: 'tank1b', at: 'side', count: 2, angle: 45, offset: 0.6 }, { id: 'srb', part: 'srb-l', on: 'sideDec' }, { id: 'cone', part: 'nose-m', on: 'srb', at: 'top' },
     ], stages: [['eng1', 'srb'], ['sideDec'], ['sep1', 'eng2'], ['sep2', 'engL'], ['sep3'], ['chute']] });
-    p.ascend(90000); p.node('plan_transfer', { target: 'pip', periapsis: 15000 }); p.trim('pip', 15000, 3600); p.arrive('pip');
-    p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.until('link == 1'); const site = p.do('get_body', { body: 'pip', latitude: 5, longitude: 40 }).terrain.gentlest_nearby;
+    p.ascend(90000); p.node('plan_transfer', { target: 'pip', periapsis: 15000 }); p.trim('pip', 15000, 3600); p.arrive('pip'); p.trim('pip', 15000, 600);
+    p.node('plan_maneuver', { kind: 'circularize', at: 'periapsis' }); p.until('link == 1'); const site = p.do('get_body', { body: 'pip', latitude: 5, longitude: 40 }).terrain.gentlest_sites[0];
     p.my('autopilot', { mode: 'land', latitude: site.latitude, longitude: site.longitude }); p.finish(1e5); p.until('link == 1', 2e5); p.my('science', { action: 'run' });
     p.ascend(12000); p.node('plan_transfer', { target: 'tellus', periapsis: 30000 }); p.arrive('tellus'); p.trim('tellus', 30000, 3000); p.home();
   } },

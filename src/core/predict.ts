@@ -7,16 +7,26 @@ import { nodeVector } from './guidance.ts';
 export interface RailEvent { t: number; type: 'exit' | 'enter' | 'air' | 'impact' | 'low' | 'scan' | 'none'; body?: string }
 
 /** Finds the first entry into a child's sphere of influence between t0 and t1. */
-function scanChild(sys: System, c: Conic, id: string, t0: number, t1: number): number | null {
-  const child = sys.bodies[id], mu = sys.bodies[c.body].mu, soi = child.soi;
+function scanChild(sys: System, c: Conic, o: OrbitInfo, id: string, t0: number, t1: number): number | null {
+  const child = sys.bodies[id], mu = sys.bodies[c.body].mu, soi = child.soi, e = child.orbit!;
+  // Only the band of radii the child can reach matters; jump over the rest of the orbit.
+  const lowR = e.sma * (1 - e.ecc) - soi * 1.2, highR = e.sma * (1 + e.ecc) + soi * 1.2;
+  const nextAt = (R: number, out: boolean, t: number): number => { const d = timeToRadius(o, R, out); if (d === null) return Infinity; let at = c.t + d; if (at < t) at += o.period; return at; };
   const gap = (t: number): V3 => sub(kepler(mu, c.r, c.v, t - c.t).r, elementsToState(mu, child.orbit!, t).r);
   let t = t0, d0 = gap(t);
   if (len(d0) < soi * (1 - 1e-9)) return null;
   while (t < t1) {
-    const s = kepler(mu, c.r, c.v, t - c.t), h = Math.min(t1 - t, Math.max(1, (0.03 * len(s.r)) / len(s.v))), d1 = gap(t + h);
+    const s = kepler(mu, c.r, c.v, t - c.t), rm = len(s.r);
+    if (rm < lowR * 0.9999 || rm > highR * 1.0001) {
+      t = rm < lowR ? nextAt(lowR, true, t) : nextAt(highR, false, t);
+      if (!(t < t1)) return null;
+      d0 = gap(t);
+      continue;
+    }
+    const h = Math.min(t1 - t, Math.max(1, (0.03 * len(s.r)) / len(s.v))), d1 = gap(t + h);
     // Closest point assuming straight relative motion, widened for curvature.
-    const e = sub(d1, d0), k = Math.min(1, Math.max(0, -dot(d0, e) / (dot(e, e) || 1)));
-    if (len(d1) < soi || len(add(d0, scale(e, k))) < soi * 1.1) {
+    const step = sub(d1, d0), k = Math.min(1, Math.max(0, -dot(d0, step) / (dot(step, step) || 1)));
+    if (len(d1) < soi || len(add(d0, scale(step, k))) < soi * 1.1) {
       let lo = t, hi = t + h, inside = len(d1) < soi ? t + h : -1;
       if (inside < 0) {
         for (let i = 0; i < 60; i++) { const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3; if (len(gap(a)) < len(gap(b))) hi = b; else lo = a; }
@@ -65,7 +75,7 @@ export function nextEvent(sys: System, c: Conic, predict = false, only?: string,
     const e = sys.bodies[id].orbit!, soi = sys.bodies[id].soi;
     if (o.pe > e.sma * (1 + e.ecc) + soi || o.ap < e.sma * (1 - e.ecc) - soi) continue;
     watch = true;
-    offer(scanChild(sys, c, id, c.t, Number.isFinite(Math.min(window, best.t)) ? Math.min(window, best.t) : c.t + 3e8), 'enter', id);
+    offer(scanChild(sys, c, o, id, c.t, Number.isFinite(Math.min(window, best.t)) ? Math.min(window, best.t) : c.t + 3e8), 'enter', id);
   }
   if (watch && best.type === 'none') best = { t: window, type: 'scan' };
   return best;

@@ -42,3 +42,10 @@ At full assist the simulator SHALL provide ascent, landing, rendezvous and docki
 #### Scenario: Restricted
 - **WHEN** an autopilot is requested below full assist
 - **THEN** the call is refused stating the required level
+
+### Requirement: Landing rehearsal
+At standard assist the simulator SHALL predict where an unpowered descent ends, including drag and heating, without changing the mission.
+
+#### Scenario: Entry burn planned
+- **WHEN** a landing is rehearsed after a planned entry burn
+- **THEN** landing coordinates, peak load and heating are returned and the simulation state is unchanged

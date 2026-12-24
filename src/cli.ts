@@ -16,16 +16,16 @@ const HELP = `farpoint <command>
   reference [ids...]  Fly the scripted reference solutions and print scores
   replay <log.jsonl>  Re-run a session log and verify every state hash
   play                Let a model fly: --model <id> --provider anthropic|openai [--base-url <url>]
-                      [--team director,navigator,...] [--turns 200] [--repeat 1]
+                      [--team director,navigator,...] [--turns 200] [--repeat 1] [--context-chars 600000]
                       Key: ANTHROPIC_API_KEY or OPENAI_API_KEY
 
-Common options: --mission <id> --assist manual|standard|full --seed <n> --lock --log-dir <dir> (default runs) --port <n> --host <addr>`;
+Common options: --mission <id> --assist manual|standard|full --seed <n> --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
 
 const { values: o, positionals: [cmd, ...rest] } = parseArgs({
   allowPositionals: true,
   options: {
-    mission: { type: 'string' }, assist: { type: 'string' }, seed: { type: 'string' }, lock: { type: 'boolean' }, 'log-dir': { type: 'string' }, port: { type: 'string' }, host: { type: 'string' }, view: { type: 'string' },
-    name: { type: 'string' }, role: { type: 'string' }, model: { type: 'string' }, provider: { type: 'string' }, 'base-url': { type: 'string' }, team: { type: 'string' }, turns: { type: 'string' }, repeat: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    mission: { type: 'string' }, assist: { type: 'string' }, seed: { type: 'string' }, lock: { type: 'boolean' }, 'log-dir': { type: 'string' }, port: { type: 'string' }, host: { type: 'string' }, 'allow-host': { type: 'string', multiple: true }, view: { type: 'string' },
+    name: { type: 'string' }, role: { type: 'string' }, model: { type: 'string' }, provider: { type: 'string' }, 'base-url': { type: 'string' }, team: { type: 'string' }, turns: { type: 'string' }, 'context-chars': { type: 'string' }, repeat: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const die = (m: string): never => { console.error(m); process.exit(2); };
@@ -45,7 +45,7 @@ switch (o.help ? 'help' : cmd) {
   }
   case 'serve': {
     const { serveHttp } = await import('./server/http.ts');
-    await serveHttp(session(), port, o.host).catch((e: Error) => die(`Cannot listen on port ${port}: ${e.message}`));
+    await serveHttp(session(), port, o.host, o['allow-host']).catch((e: Error) => die(`Cannot listen on port ${port}: ${e.message}`));
     console.log(`Farpoint: viewer http://localhost:${port}  MCP http://localhost:${port}/mcp`);
     break;
   }
@@ -88,7 +88,7 @@ switch (o.help ? 'help' : cmd) {
     if (!team.includes('director')) die('--team must include director, who starts and finishes missions');
     const { run } = await import('./eval/runner.ts');
     for (let i = 0; i < int(o.repeat, 1, 'repeat'); i++) {
-      const r = await run({ mission: o.mission ?? 'orbit', assist, seed: seed + i, model: o.model!, provider, baseUrl: o['base-url'], apiKey: provider === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY, team, maxTurns: int(o.turns, 200, 'turns'), maxTokens: 16000, outDir: logDir, port: o.port ? port : undefined });
+      const r = await run({ mission: o.mission ?? 'orbit', assist, seed: seed + i, model: o.model!, provider, baseUrl: o['base-url'], apiKey: provider === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY, team, maxTurns: int(o.turns, 200, 'turns'), maxTokens: 16000, contextChars: int(o['context-chars'], 600_000, 'context-chars'), outDir: logDir, port: o.port ? port : undefined });
       console.log(JSON.stringify(r.result, null, 1)); console.log(`Transcript: ${r.file}`);
       if (r.result.error) process.exitCode = 1;
     }
