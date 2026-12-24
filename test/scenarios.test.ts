@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { FAMILIES, forget, prepare } from '../src/scenarios/engine.ts';
+import { SLACK } from '../src/scenarios/types.ts';
+import { normalised } from '../src/missions/score.ts';
+import { replay } from '../src/server/replay.ts';
+import { Session, type SessionOptions } from '../src/server/session.ts';
+import { stateView } from '../src/server/views.ts';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const ok = (s: Session, t: string, a: unknown = {}): any => {
+  const r = s.call(t, a);
+  assert.ok(r.ok, `${t}: ${r.text}`);
+  return r.data;
+};
+const open = (mission: string, o: SessionOptions = {}): Session =>
+  new Session({ mission, assist: 'full', realism: 'realistic', seed: 1, level: 3, ...o });
+
+test('the same identity gives the same scenario; pressure rises with level', () => {
+  for (const f of Object.keys(FAMILIES)) {
+    const a = open(f).sim.hash();
+    forget();
+    assert.equal(open(f).sim.hash(), a, f);
+    assert.notEqual(open(f, { seed: 2 }).sim.hash(), a, f);
+  }
+  assert.ok(SLACK.every((x, i) => i === 0 || x < SLACK[i - 1]) && SLACK.at(-1)! >= 1);
+});
+
+test('scores run from nothing over the reference to the bound', () => {
+  assert.deepEqual(
+    [0, 50, 100, 150, 200, 900].map((v) => normalised(v, 100, 200)),
+    [0, 30, 60, 80, 100, 100],
+  );
+  const s = open('castaways', { level: 1 });
+  s.sim.u.crew.Ada.status = 'lost';
+  s.sim.u.recoveries.push({ ut: 1, vessel: 'x', crew: ['Nova', 'Oslo'], visited: [], launched: 0, been: {}, health: { Nova: 1, Oslo: 1 } });
+  assert.equal(s.report().scenario!.value, 2);
+  assert.equal(s.report().score, 40);
+  s.sim.u.crew.Pia.status = 'lost';
+  assert.equal(s.report().score, 40, 'a stranded person counts in the result, not as a penalty');
+});
+
+test('a reference solution that fails is refused with a reason and another seed', () => {
+  const f = FAMILIES.tanker,
+    witness = f.witness;
+  forget();
+  try {
+    f.witness = () => {
+      throw new Error('engine fell off');
+    };
+    assert.throws(
+      () => prepare({ family: 'tanker', level: 1, seed: 1, world: 'standard', realism: 'classic' }),
+      /engine fell off.*Try seed 2/,
+    );
+  } finally {
+    f.witness = witness;
+    forget();
+  }
+  assert.throws(() => open('orbit'), /has no levels/);
+});
+
+test('directives stay secret until they are issued, stop time once, and change the limits', () => {
+  const s = open('shield'),
+    before = s.sim.u.mission.budget,
+    all = (): string =>
+      [
+        ...(
+          [
+            ['get_briefing', {}],
+            ['get_environment', {}],
+            ['get_events', {}],
+            ['get_guide', { topic: 'scoring' }],
+            ['list_missions', {}],
+            ['get_status', { vessel: 'bolide' }],
+          ] as const
+        ).map(([t, a]) => s.call(t, a).text),
+        JSON.stringify(stateView(s)),
+        JSON.stringify(s.report()),
+        JSON.stringify(s.sim.u.mission),
+      ].join('\n');
+  assert.doesNotMatch(all(), /budget-cut|evacuation/);
+  const steps = [
+    { tool: 'launch', args: { design: 'Courier' } },
+    { tool: 'stage', args: {} },
+    { tool: 'advance', args: { seconds: 30 } },
+  ];
+  assert.doesNotMatch(JSON.stringify(ok(s, 'simulate', { steps })), /directive|evacuation/i);
+  ok(s, 'launch', { design: 'Courier' });
+  ok(s, 'set_controls', { throttle: 1, attitude: 'pitch_heading', pitch: 90, heading: 90 });
+  ok(s, 'stage');
+  const r = ok(s, 'advance', { seconds: 30 });
+  assert.match(r.events.join('\n') + s.call('get_events', {}).text, /NEW DIRECTIVE: .*evacuation/);
+  assert.ok(s.sim.u.mission.budget < before);
+  assert.match(all(), /evacuation/);
+  ok(s, 'advance', { seconds: 30 });
+  assert.equal(s.sim.u.events.filter((e) => e.type === 'directive').length, 1);
+});
+
+test('a generated scenario replays from its log', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fp-')),
+    s = open('tanker', { logDir: dir, level: 2, world: 'shifted' });
+  ok(s, 'launch', { design: 'Courier' });
+  ok(s, 'autopilot', { vessel: 'v1', mode: 'ascent', altitude: 90000 });
+  ok(s, 'advance', { seconds: 200 });
+  const r = replay(s.logFile!);
+  assert.ok(r.match);
+  assert.equal(r.finalHash, s.sim.hash());
+  assert.deepEqual(r.session.report().scenario, s.report().scenario);
+});
+
+test('shifted worlds keep home, move the rest, and the guide follows', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const a = new Session({ mission: 'sandbox', seed, assist: 'full' }),
+      b = new Session({ mission: 'sandbox', seed, assist: 'full', world: 'shifted' }),
+      [x, y] = [a, b].map((s) => s.sim.u.sys.bodies);
+    assert.deepEqual([x.tellus.mu, x.tellus.orbit], [y.tellus.mu, y.tellus.orbit]);
+    assert.notEqual(x.luma.mu, y.luma.mu);
+    assert.ok(Math.abs(y.luma.mu / x.luma.mu - 1) <= 0.15 && Math.abs(y.luma.orbit!.sma / x.luma.orbit!.sma - 1) <= 0.1);
+    ok(b, 'launch', { design: 'Prospector' });
+    ok(b, 'autopilot', { mode: 'ascent', altitude: 80000 });
+    ok(b, 'advance', { seconds: 3e6 });
+    const told = Number(/Luma about (\d+)/.exec(b.call('get_guide', { topic: 'navigation' }).text)![1]),
+      found = ok(b, 'plan_transfer', { target: 'luma', periapsis: 30000 }).dv;
+    assert.ok(Math.abs(told / found - 1) < 0.05, `seed ${seed}: guide ${told}, planner ${found}`);
+  }
+});

@@ -5,7 +5,7 @@ import type { Universe, Vessel, VPart, ScienceData } from './types.ts';
 import { capacity, crewOf, def, draw, store, total } from './vessel.ts';
 import { altitude, bodyOf } from './telemetry.ts';
 import type { Sim } from './sim.ts';
-import { blind, activeFlare, dustFactor } from './environment.ts';
+import { DAY, blind, activeFlare, dustFactor } from './environment.ts';
 import { fit, plasma } from './hazards.ts';
 
 // ---- Power -------------------------------------------------------------------
@@ -430,9 +430,12 @@ export function recover(sim: Sim, v: Vessel): string {
   let sci = 0;
   for (const p of v.parts) for (const d of p.data) sci += credit(sim, d, 1, 'returned');
   const crew = crewOf(v),
+    health = Object.fromEntries(
+      crew.map((c) => [c, 1 - 0.5 * Math.min(1, (u.crew[c].hungry ?? 0) / (2 * DAY)) - 0.4 * Math.min(1, (u.crew[c].dose ?? 0) / 8)]),
+    ),
     been = Object.fromEntries(crew.map((c) => [c, u.crew[c].been ?? {}]));
-  for (const c of crew) u.crew[c] = { name: c, role: u.crew[c].role, status: 'recovered' };
-  if (v.launched !== null) u.recoveries.push({ ut: u.ut, vessel: v.id, crew, visited: [...v.visited], launched: v.launched, been });
+  for (const c of crew) u.crew[c] = { name: c, role: u.crew[c].role, status: 'recovered', ...(u.crew[c].guest ? { guest: true } : {}) };
+  if (v.launched !== null) u.recoveries.push({ ut: u.ut, vessel: v.id, crew, visited: [...v.visited], launched: v.launched, been, health });
   u.recovered += refund;
   u.flags[`recovered:${v.id}`] = u.ut;
   if (v.launched !== null) for (const x of v.visited) u.flags[`returned:${x}`] = u.ut;

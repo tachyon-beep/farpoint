@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { MISSIONS } from './missions/library.ts';
-import type { Assist } from './missions/types.ts';
+import { FAMILIES } from './scenarios/engine.ts';
+import type { Assist, World } from './missions/types.ts';
 import { type RealismName, type Role, ROLES, Session } from './server/session.ts';
 
 const HELP = `farpoint <command>
@@ -19,7 +20,7 @@ const HELP = `farpoint <command>
                       [--team director,navigator,...] [--turns 200] [--repeat 1] [--context-chars 600000]
                       Key: ANTHROPIC_API_KEY or OPENAI_API_KEY
 
-Common options: --mission <id> --assist manual|standard|full --seed <n> --realism classic|realistic --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
+Common options: --mission <id> --assist manual|standard|full --seed <n> --realism classic|realistic --level 1-5 --world standard|shifted --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
 
 const {
   values: o,
@@ -31,6 +32,8 @@ const {
     assist: { type: 'string' },
     seed: { type: 'string' },
     realism: { type: 'string' },
+    level: { type: 'string' },
+    world: { type: 'string' },
     lock: { type: 'boolean' },
     'log-dir': { type: 'string' },
     port: { type: 'string' },
@@ -61,13 +64,23 @@ const assist = (o.assist ?? 'standard') as Assist;
 if (!['manual', 'standard', 'full'].includes(assist)) die('--assist must be manual, standard or full');
 const realism = (o.realism ?? 'classic') as RealismName;
 if (!['classic', 'realistic'].includes(realism)) die('--realism must be classic or realistic');
-if (o.mission && !MISSIONS.some((m) => m.id === o.mission))
-  die(`Unknown mission '${o.mission}'. Missions: ${MISSIONS.map((m) => m.id).join(', ')}`);
+if (o.mission && !MISSIONS.some((m) => m.id === o.mission) && !FAMILIES[o.mission])
+  die(`Unknown mission '${o.mission}'. Missions: ${MISSIONS.map((m) => m.id).join(', ')}. Scenarios: ${Object.keys(FAMILIES).join(', ')}`);
+if (o.world && !['standard', 'shifted'].includes(o.world)) die('--world must be standard or shifted');
+if (o.level && !/^[1-5]$/.test(o.level)) die('--level must be 1 to 5');
 const logDir = o['log-dir'] ?? fileURLToPath(new URL('../runs', import.meta.url)),
   port = int(o.port, 8420, 'port'),
   seed = int(o.seed, 1, 'seed');
 const session = (): Session => {
-  const s = new Session({ mission: o.mission, assist, seed, realism, logDir });
+  const s = new Session({
+    mission: o.mission,
+    assist,
+    seed,
+    realism,
+    logDir,
+    level: o.level === undefined ? undefined : int(o.level, 1, 'level'),
+    world: o.world as World | undefined,
+  });
   s.locked = !!o.lock;
   return s;
 };
@@ -109,6 +122,7 @@ switch (o.help ? 'help' : cmd) {
   }
   case 'missions':
     for (const m of MISSIONS) console.log(`${m.id.padEnd(16)} tier ${m.tier}  ${m.title}`);
+    for (const f of Object.values(FAMILIES)) console.log(`${f.id.padEnd(16)} level 1-5  ${f.title}`);
     break;
   case 'reference': {
     const { runReference, REFERENCE } = await import('./eval/reference.ts');

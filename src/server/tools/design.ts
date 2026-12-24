@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PARTS } from '../../core/parts.ts';
+import { missionOf } from '../../missions/registry.ts';
 import { check, costOf } from '../../core/design.ts';
 import { STOCK } from '../../core/stock.ts';
 import { type Grade, GRADES } from '../../core/hazards.ts';
@@ -86,6 +87,10 @@ export const designTools: Record<string, Tool> = {
         fail(`The pad is occupied by ${u.vessels.find((v) => v.ground && v.launched === null)!.id}. Launch it or recover_vessel it first.`);
       const locked = lockedParts(u, c.craft);
       if (locked.length) fail(`Locked parts: ${locked.join(', ')}. See the research tool.`);
+      const limit = missionOf(u)?.massLimit;
+      if (limit && c.summary!.mass > limit)
+        fail(`${d.name} weighs ${c.summary!.mass.toFixed(0)} kg; this mission allows ${limit} kg on the pad.`);
+      if ((u.mission.padClosed ?? 0) > u.ut) fail(`The launch pad is closed until UT ${u.mission.padClosed!.toFixed(0)}.`);
       const cost = costOf(c.craft) * GRADES[grade].cost,
         left = u.mission.budget - (u.spent - u.recovered);
       if (cost > left) fail(`${d.name} costs ${cost.toFixed(0)} but only ${left.toFixed(0)} funds remain.`);

@@ -1,3 +1,4 @@
+import type { Universe } from '../core/types.ts';
 import { PARTS } from '../core/parts.ts';
 import { makeSystem } from '../core/bodies.ts';
 import { ACTIONS } from '../core/program.ts';
@@ -11,7 +12,29 @@ const SCIENCE = (() => {
   return s.order.map((id) => `${id} ${s.bodies[id].sci}`).join(', ');
 })();
 
-export const GUIDE: Record<string, () => string> = {
+/** Delta-v from low orbit of the home planet to every body worth a transfer, for the world being played. */
+function fares(u: Universe): string {
+  const { bodies } = u.sys,
+    home = bodies[u.sys.home],
+    r = home.radius + 80e3,
+    park = Math.sqrt(home.mu / r),
+    leave = (excess: number): number => Math.sqrt(excess ** 2 + (2 * home.mu) / r) - park,
+    out: string[] = [];
+  for (const b of Object.values(bodies)) {
+    if (!b.orbit || b.id === home.id) continue;
+    if (b.parent === home.id)
+      out.push(`${b.name} about ${(10 * Math.round((park * (Math.sqrt((2 * b.orbit.sma) / (r + b.orbit.sma)) - 1)) / 10)).toFixed(0)}`);
+    else if (b.parent === home.parent) {
+      const sun = bodies[home.parent!],
+        a = home.orbit!.sma,
+        excess = Math.abs(Math.sqrt(sun.mu / a) * (Math.sqrt((2 * b.orbit.sma) / (a + b.orbit.sma)) - 1));
+      out.push(`${b.name} about ${10 * Math.round(leave(excess) / 10)}`);
+    }
+  }
+  return `${out.join(', ')}, escape about ${10 * Math.round(leave(0) / 10)} m/s (ideal two-burn transfers; inclined or eccentric orbits cost more)`;
+}
+
+export const GUIDE: Record<string, (u: Universe) => string> = {
   overview: () => `FARPOINT: a deterministic space-flight simulator. Time moves only when you call advance.
 Typical flow: get_briefing -> list_parts/list_designs -> check_design -> launch -> upload_program or autopilot -> advance -> plan burns -> advance -> land -> recover_vessel -> finish_mission.
 Units: metres, seconds, kilograms, newtons, degrees. ut is universal time; altitudes are above the datum radius.
@@ -68,12 +91,12 @@ ACTIONS: ${Object.entries(ACTIONS)
     .join('; ')}.
 The same expressions work in advance {"until": "..."} and evaluate.`,
   navigation:
-    () => `NODES: add_node {ut, prograde, normal, radial}; remove_nodes {id} deletes one (or all without id). To change a node, remove it and add another, or refine it with optimize_node. get_trajectory shows the resulting patches, encounters and closest approach. Burns are centred on ut. Capture burns often happen behind the moon, out of contact: an armed execute_node still runs, but new commands wait for link == 1.
+    (u) => `NODES: add_node {ut, prograde, normal, radial}; remove_nodes {id} deletes one (or all without id). To change a node, remove it and add another, or refine it with optimize_node. get_trajectory shows the resulting patches, encounters and closest approach. Burns are centred on ut. Capture burns often happen behind the moon, out of contact: an armed execute_node still runs, but new commands wait for link == 1.
 TRANSFER TO A MOON: from a circular low orbit, plan_transfer {target:'luma', periapsis:30000}; execute_node. Real burns are not instantaneous, so check get_trajectory afterwards and correct with optimize_node {body:'luma', periapsis:30000, start_ut: now + 3600} (a few m/s). Then advance until the SOI change; plan_maneuver circularize at periapsis; execute_node.
 TRANSFER TO A PLANET: from low orbit, plan_transfer finds windows and the ejection node. After leaving the home SOI, add a small correction with optimize_node (start from a zero node some days ahead), then capture at periapsis.
 RETURN: from orbit of a moon, plan_transfer {target:'tellus', periapsis:30000}.
 Vis-viva: v^2 = mu(2/r - 1/a). Hohmann time: pi*sqrt(a^3/mu). Change planes where speed is lowest. Raise or lower an apsis by burning at the opposite one.
-From low Tellus orbit: Luma about 850-890 m/s, Pip about 930, Rusk about 1050, Veil about 1050, escape about 950.`,
+From an 80 km orbit of Tellus: ${fares(u)}.`,
   entry_landing:
     () => `ENTRY AT TELLUS: periapsis 25-40 km; drop everything below the heat shield; hold surface_retrograde so the shield leads; arm parachutes. Then advance until landed == 1. Parachutes stay packed above 350 m/s (drogues 900) or their dynamic-pressure limit, open partially, then fully 1000 m above ground (drogues 2500 m).
 WHERE IT LANDS: from an 85-90 km orbit, a burn to a 28 km periapsis lands about 130-140 degrees of longitude downrange with a bare capsule. predict_landing {after_nodes:true} (standard assist) rehearses the entry with drag before you commit.

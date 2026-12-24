@@ -135,6 +135,7 @@ export interface SimEvent {
 }
 export interface CrewMember {
   name: string;
+  /** Placed by the scenario, not flown by the caller: losses show in the result instead of a penalty. */ guest?: boolean;
   status: 'aboard' | 'available' | 'lost' | 'recovered';
   vessel?: string;
   /** Places reached since leaving home, with the time last there. */ been?: Record<string, number>;
@@ -162,6 +163,8 @@ export interface Universe {
   science: { total: number; subjects: Record<string, number>; log: { ut: number; title: string; value: number; how: string }[] };
   spent: number;
   recovered: number;
+  /** Highest spending outstanding at any time. */
+  peak: number;
   propellant: number;
   launches: number;
   /** Time of the last slow update, and powered time since. */
@@ -179,5 +182,6 @@ export interface Universe {
     visited: string[];
     launched: number;
     been: Record<string, Record<string, number>>;
+    /** Health of each person on return: 1 is unharmed, 0.5 or less near death. */ health: Record<string, number>;
   }[];
 }

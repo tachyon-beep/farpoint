@@ -96,6 +96,7 @@ export const activeFlare = (u: Universe, t = u.ut): Flare | null =>
     .sort((a, b) => b.level - a.level)[0] ?? null;
 /** Removes everything the caller must not learn from a forecast: failures not yet shown and flares not yet announced. */
 export function blind(u: Universe, weather = true): void {
+  u.mission = { ...u.mission, sealed: true };
   u.flares = weather ? flares(u).filter((f) => u.ut < f.end && f.start <= u.ut + DAY) : [];
   u.realism = { ...u.realism, failures: false, storms: false };
   for (const v of u.vessels)

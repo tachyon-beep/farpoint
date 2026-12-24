@@ -1,6 +1,6 @@
 import { type V3, add, len, norm, rotZ, TAU, DEG, clamp } from './vec.ts';
 import { type Elements, elementsToState } from './orbit.ts';
-import { rng } from './rng.ts';
+import { hash01, rng } from './rng.ts';
 
 export interface Atmosphere {
   /** Top of atmosphere, m. */ height: number;
@@ -293,13 +293,21 @@ const rows: Row[] = [
 ];
 
 /** Builds the star system. The seed changes orbital phases and orientations only. */
-export function makeSystem(seed: number): System {
+/** A shifted world changes mass by up to 15% and orbit size by up to 10% for every body except the star and home. */
+export function makeSystem(seed: number, shifted = false): System {
   const rand = rng(seed ^ 0x5eed);
   const bodies: Record<string, Body> = {},
     children: Record<string, string[]> = {},
     order: string[] = [];
-  rows.forEach((row, i) => {
-    const { rot, el, ...rest } = row,
+  const shift = (id: string, key: string, by: number): number =>
+    shifted && id !== 'tellus' && id !== 'aurel' ? 1 + by * (2 * hash01(seed, `world/${id}/${key}`) - 1) : 1;
+  rows.forEach((plain, i) => {
+    const row = {
+        ...plain,
+        mu: plain.mu * shift(plain.id, 'mu', 0.15),
+        el: plain.el && ([plain.el[0] * shift(plain.id, 'sma', 0.1), plain.el[1], plain.el[2]] as typeof plain.el),
+      },
+      { rot, el, ...rest } = row,
       parent = row.parent ? bodies[row.parent] : null;
     let orbit: Elements | null = null,
       soi = Infinity,

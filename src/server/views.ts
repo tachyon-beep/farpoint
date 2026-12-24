@@ -7,7 +7,7 @@ import { VARS } from '../core/telemetry.ts';
 import type { Vessel } from '../core/types.ts';
 import { analyse, capacity, crewOf, def, massProps, total } from '../core/vessel.ts';
 import { funds, progress } from '../missions/campaign.ts';
-import { missionById } from '../missions/library.ts';
+import { missionOf } from '../missions/registry.ts';
 import { realismName, report } from '../missions/score.ts';
 import type { StateView, SystemView, VesselView } from './contract.ts';
 import type { Session } from './session.ts';
@@ -106,7 +106,7 @@ function vesselView(s: Session, v: Vessel): VesselView {
 }
 export function stateView(s: Session): StateView {
   const u = s.sim.u,
-    d = missionById(u.mission.id),
+    d = missionOf(u),
     r = report(s.sim);
   return {
     session: s.serial,

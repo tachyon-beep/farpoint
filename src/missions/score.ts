@@ -1,8 +1,8 @@
 import type { Realism } from '../core/environment.ts';
 import { campaignStep, funds } from './campaign.ts';
-import type { Objective } from './types.ts';
+import type { Mission, Objective } from './types.ts';
 import type { Sim } from '../core/sim.ts';
-import { missionById } from './library.ts';
+import { missionOf } from './registry.ts';
 
 export const realismName = (r: Realism): string =>
   Object.values(r).every(Boolean)
@@ -18,10 +18,12 @@ const TRUST = { manual: 1, standard: 0.9, full: 0.75 } as const;
 /** Marks newly met objectives. Installed as the simulator's step hook. */
 export function track(s: Sim, now = false): void {
   const m = s.u.mission,
-    def = missionById(m.id);
+    def = missionOf(s.u);
   if (!def || m.finished) return;
   if (s.u.campaign && !m.failed) campaignStep(s, now);
+  if (def.directives?.length && !m.failed && !m.sealed) issue(s, def);
   if (s.u.ut > m.deadline && !m.failed) {
+    if (def.measure) m.result = def.measure.value(s);
     m.failed = 'deadline passed';
     s.event(null, 'mission_failed', 'The mission deadline has passed; no further objectives can be scored.', true);
   }
@@ -39,9 +41,32 @@ export function track(s: Sim, now = false): void {
       m.done[o.id] = s.u.ut;
       const all = def.objectives.every((x) => x.id in m.done);
       s.event(null, 'objective', `Objective complete: ${o.text} (+${o.points}).`, false);
-      if (all) s.event(null, 'mission_complete', 'All objectives complete. Call finish_mission for the final report.', true);
+      // A generated scenario can always be improved until its deadline.
+      if (all && !def.measure)
+        s.event(null, 'mission_complete', 'All objectives complete. Call finish_mission for the final report.', true);
     }
 }
+
+/** Announces directives whose moment has come and puts them into effect. */
+function issue(s: Sim, def: Mission): void {
+  const m = s.u.mission;
+  for (const d of def.directives!) {
+    if (m.issued?.some((x) => x.id === d.id) || !d.when(s)) continue;
+    (m.issued ??= []).push({ id: d.id, ut: s.u.ut, text: d.text });
+    m.budget -= (d.funds ?? 0) * def.need!.funds;
+    m.deadline -= (d.time ?? 0) * def.need!.time;
+    d.apply?.(s);
+    s.event(
+      null,
+      'directive',
+      `NEW DIRECTIVE: ${d.text}${d.funds ? ` Budget now ${m.budget.toFixed(0)}.` : ''}${d.time ? ` Deadline now UT ${m.deadline.toFixed(0)}.` : ''}`,
+      true,
+    );
+  }
+}
+/** 0 for nothing, 60 for the reference result, 100 at the bound, linear between. */
+export const normalised = (value: number, witness: number, bound: number): number =>
+  Math.min(100, Math.max(0, value <= witness ? (60 * value) / witness : 60 + (40 * (value - witness)) / (bound - witness)));
 
 /** Declared conditions only; an objective that is merely unlikely is not reported. */
 function outOfReach(s: Sim, o: Objective): string | null {
@@ -53,6 +78,17 @@ function outOfReach(s: Sim, o: Objective): string | null {
 }
 
 export interface Report {
+  /** Present for generated scenarios: everything needed to start the same one again, and the result. */ scenario?: {
+    family: string;
+    level: number;
+    world: string;
+    directives: string[];
+    label: string;
+    unit: string;
+    value: number;
+    witness: number;
+    bound: number;
+  };
   mission: string;
   assist: string;
   realism: string;
@@ -86,7 +122,7 @@ export interface Report {
 export function report(s: Sim): Report {
   const u = s.u,
     m = u.mission,
-    def = missionById(m.id)!,
+    def = missionOf(u)!,
     objectives = def.objectives.map((o) => ({
       id: o.id,
       text: o.text,
@@ -105,8 +141,28 @@ export function report(s: Sim): Report {
   const crewLost = Object.values(u.crew)
     .filter((c) => c.status === 'lost')
     .map((c) => c.name);
-  const score = Math.max(0, Math.round(((85 * pts) / max + 10 * cost + 5 * time - 20 * crewLost.length) * 10) / 10);
+  const value = def.measure ? (m.result ?? def.measure.value(s)) : 0,
+    own = crewLost.filter((n) => !u.crew[n].guest).length,
+    base = def.measure
+      ? normalised(value, m.scenario!.witness, m.scenario!.bound) - 20 * own
+      : (85 * pts) / max + 10 * cost + 5 * time - 20 * crewLost.length,
+    score = Math.max(0, Math.round(base * 10) / 10);
   return {
+    ...(def.measure
+      ? {
+          scenario: {
+            family: m.scenario!.family,
+            level: m.scenario!.level,
+            world: m.scenario!.world,
+            directives: (m.issued ?? []).map((x) => x.id),
+            label: def.measure.label,
+            unit: def.measure.unit,
+            value: +value.toFixed(3),
+            witness: +m.scenario!.witness.toFixed(3),
+            bound: +m.scenario!.bound.toFixed(3),
+          },
+        }
+      : {}),
     mission: m.id,
     assist: m.assist,
     realism: realismName(s.u.realism),

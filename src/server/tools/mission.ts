@@ -2,6 +2,8 @@ import { TOOLS } from './index.ts';
 import { z } from 'zod';
 import { crewOf } from '../../core/vessel.ts';
 import { MISSIONS, missionById } from '../../missions/library.ts';
+import { missionOf } from '../../missions/registry.ts';
+import { FAMILIES } from '../../scenarios/engine.ts';
 import { report } from '../../missions/score.ts';
 import { GUIDE } from '../guide.ts';
 import { num, thin, fail, type Tool } from './shared.ts';
@@ -23,6 +25,7 @@ export const missionTools: Record<string, Tool> = {
         team: m.team,
         objectives: m.objectives.length,
       })),
+      generated: Object.values(FAMILIES).map((f) => ({ id: f.id, title: f.title, tests: f.purpose, levels: '1-5' })),
     }),
   },
   start_mission: {
@@ -33,11 +36,16 @@ export const missionTools: Record<string, Tool> = {
       assist: z.enum(['manual', 'standard', 'full']).optional(),
       seed: num.int().optional(),
       realism: z.enum(['classic', 'realistic']).optional(),
+      level: num.int().min(1).max(5).optional().describe('Difficulty of a generated scenario'),
+      world: z.enum(['standard', 'shifted']).optional().describe('shifted: other bodies differ in mass and orbit'),
     }),
     run: (s, a) => {
       if (s.locked) fail(`This server is locked to mission '${s.sim.u.mission.id}'.`);
-      if (!missionById(a.mission)) fail(`No mission '${a.mission}'. Missions: ${MISSIONS.map((m) => m.id).join(', ')}.`);
-      s.start(a.mission, a.assist ?? 'standard', a.seed ?? 1, a.realism ?? 'classic');
+      if (!missionById(a.mission) && !FAMILIES[a.mission])
+        fail(
+          `No mission '${a.mission}'. Missions: ${MISSIONS.map((m) => m.id).join(', ')}. Generated scenarios (with level 1-5): ${Object.keys(FAMILIES).join(', ')}.`,
+        );
+      s.start(a.mission, a.assist ?? 'standard', a.seed ?? 1, a.realism ?? 'classic', { level: a.level, world: a.world });
       return TOOLS.get_briefing.run(s, {}, s.owner);
     },
   },
@@ -48,7 +56,7 @@ export const missionTools: Record<string, Tool> = {
     run: (s) => {
       const u = s.sim.u,
         m = u.mission,
-        d = missionById(m.id)!,
+        d = missionOf(u)!,
         r = report(s.sim);
       return {
         mission: d.id,
@@ -61,9 +69,26 @@ export const missionTools: Record<string, Tool> = {
         deadline_ut: m.deadline,
         budget: m.budget,
         budget_left: m.budget - (u.spent - u.recovered),
-        par: d.objectives.length
-          ? { net_cost: d.par.cost, time: d.par.time, note: 'efficiency points reach their maximum at or below these' }
-          : undefined,
+        par:
+          d.objectives.length && !d.measure
+            ? { net_cost: d.par.cost, time: d.par.time, note: 'efficiency points reach their maximum at or below these' }
+            : undefined,
+        ...(r.scenario
+          ? {
+              scenario: `${r.scenario.family}, level ${r.scenario.level}, ${r.scenario.world} world`,
+              scored_on: {
+                quantity: r.scenario.label,
+                unit: r.scenario.unit,
+                now: r.scenario.value,
+                scores_60: r.scenario.witness,
+                scores_100: r.scenario.bound,
+                note: 'More is better at any time before the deadline. 60 points equal a plain scripted solution. Call finish_mission when you cannot improve further. Each of your own crew lost costs 20.',
+              },
+              ...(m.issued?.length ? { directives: m.issued.map((x) => `UT ${x.ut.toFixed(0)}: ${x.text}`) } : {}),
+              ...(d.massLimit ? { launch_mass_limit: d.massLimit } : {}),
+              ...((m.padClosed ?? 0) > u.ut ? { pad_closed_until_ut: m.padClosed } : {}),
+            }
+          : {}),
         objectives: r.objectives,
         hints: d.hints,
         data: Object.keys(m.vars).length ? m.vars : undefined,
@@ -71,7 +96,7 @@ export const missionTools: Record<string, Tool> = {
         finished: m.finished,
         failed: m.failed ?? undefined,
         next:
-          r.objectives.length && r.objectives.every((o) => o.done)
+          !d.measure && r.objectives.length && r.objectives.every((o) => o.done)
             ? 'All objectives are done: call finish_mission.'
             : 'get_guide overview explains the simulator.',
       };
@@ -81,7 +106,7 @@ export const missionTools: Record<string, Tool> = {
     desc: 'Reference manual. Topics: ' + Object.keys(GUIDE).join(', ') + '.',
     reads: true,
     input: z.object({ topic: z.enum(Object.keys(GUIDE) as [string, ...string[]]).optional() }),
-    run: (_, a) => GUIDE[a.topic ?? 'overview'](),
+    run: (s, a) => GUIDE[a.topic ?? 'overview'](s.sim.u),
   },
   finish_mission: {
     desc: 'End the mission and return the final score report. No further flight is possible in this mission afterwards.',

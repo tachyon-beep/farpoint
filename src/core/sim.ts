@@ -42,10 +42,10 @@ export interface AdvanceResult {
 }
 
 const EMPTY = { id: 'sandbox', assist: 'full' } as unknown as Universe['mission'];
-export function newUniverse(seed: number, realism: Realism = CLASSIC): Universe {
+export function newUniverse(seed: number, realism: Realism = CLASSIC, shifted = false): Universe {
   return {
     ut: 0,
-    sys: makeSystem(seed),
+    sys: makeSystem(seed, shifted),
     vessels: [],
     events: [],
     nextId: 1,
@@ -56,6 +56,7 @@ export function newUniverse(seed: number, realism: Realism = CLASSIC): Universe 
     science: { total: 0, subjects: {}, log: [] },
     spent: 0,
     recovered: 0,
+    peak: 0,
     propellant: 0,
     launches: 0,
     clock: { slow: 0, since: 0 },
@@ -331,6 +332,7 @@ export class Sim {
     v.launchMass = mp.m;
     v.cost = cost;
     u.spent += cost;
+    u.peak = Math.max(u.peak, u.spent - u.recovered);
     let i = 0;
     for (const p of v.parts)
       for (let s = 0; s < (def(p).crew ?? 0) && i < crew.length; s++) {

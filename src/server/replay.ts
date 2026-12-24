@@ -21,7 +21,14 @@ export function replay(file: string): ReplayResult {
     throw new Error(
       `This log has format version ${head.version}; this program replays version ${LOG_VERSION} only. Use the release that wrote it.`,
     );
-  const s = new Session({ mission: head.mission, assist: head.assist, seed: head.seed, realism: head.realism });
+  const s = new Session({
+    mission: head.mission,
+    assist: head.assist,
+    seed: head.seed,
+    realism: head.realism,
+    level: head.level,
+    world: head.world,
+  });
   s.designs = head.designs ?? [];
   let diverged: number | null = null,
     calls = 0,

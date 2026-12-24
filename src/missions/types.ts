@@ -1,7 +1,21 @@
 import type { Realism } from '../core/environment.ts';
 import type { Sim } from '../core/sim.ts';
 export type Assist = 'manual' | 'standard' | 'full';
+/** Identity of a generated scenario. */
+export interface ScenarioState {
+  family: string;
+  level: number;
+  world: World;
+  /** Reference solution's result, and the result that earns 100. */ witness: number;
+  bound: number;
+}
+export type World = 'standard' | 'shifted';
 export interface MissionState {
+  scenario?: ScenarioState;
+  /** Directives issued so far, with their time and text. */ issued?: { id: string; ut: number; text: string }[];
+  /** Set in rehearsals, where directives must not appear. */ sealed?: boolean;
+  /** Achieved quantity once the deadline has passed. */ result?: number;
+  /** Launch pad closed until this time. */ padClosed?: number;
   id: string;
   assist: Assist;
   seed: number;
@@ -23,7 +37,26 @@ export interface Objective {
   /** Needs this vessel, given by its original id, to exist. */ target?: string;
   /** Reason why the objective is out of reach, if it is. */ lost?: (s: Sim) => string | null;
 }
+/** A requirement that changes during the mission. */
+export interface Directive {
+  id: string;
+  text: string;
+  when: (s: Sim) => boolean;
+  /** Funds or time withdrawn, as a fraction of what the reference solution needs. */ funds?: number;
+  time?: number;
+  apply?: (s: Sim) => void;
+}
+/** The quantity a generated scenario is scored on. */
+export interface Measure {
+  label: string;
+  unit: string;
+  value: (s: Sim) => number;
+}
 export interface Mission {
+  measure?: Measure;
+  directives?: Directive[];
+  /** Funds and seconds one unit of a directive's fraction stands for. */ need?: { funds: number; time: number };
+  /** Heaviest vehicle allowed on the pad, kg. */ massLimit?: number;
   id: string;
   title: string;
   tier: number;

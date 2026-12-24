@@ -6,6 +6,8 @@ import type { Design } from '../core/design.ts';
 import type { Universe } from '../core/types.ts';
 import type { Assist } from '../missions/types.ts';
 import { missionById } from '../missions/library.ts';
+import { FAMILIES, prepare, type Limits, ScenarioError } from '../scenarios/engine.ts';
+import type { World } from '../missions/types.ts';
 import { type Report, report, track } from '../missions/score.ts';
 import { lint } from '../core/program.ts';
 import { blind, CLASSIC, REALISTIC } from '../core/environment.ts';
@@ -91,6 +93,17 @@ function signature(input: z.ZodObject): string {
   );
 }
 
+export interface SessionOptions {
+  mission?: string;
+  assist?: Assist;
+  seed?: number;
+  realism?: RealismName;
+  logDir?: string | null;
+  /** Generated scenarios only. */ level?: number;
+  world?: World;
+  /** Used while the reference solution is flown, before the final limits exist. */ trial?: Limits;
+}
+
 /** One mission shared by every connected client. */
 export class Session {
   sim: Sim;
@@ -111,20 +124,32 @@ export class Session {
   logFile: string | null = null;
   private dir: string | null;
 
-  constructor(opts: { mission?: string; assist?: Assist; seed?: number; realism?: RealismName; logDir?: string | null } = {}) {
+  constructor(opts: SessionOptions = {}) {
     this.dir = opts.logDir ?? null;
     this.sim = new Sim(newUniverse(1));
-    this.start(opts.mission ?? 'sandbox', opts.assist ?? 'standard', opts.seed ?? 1, opts.realism ?? 'classic');
+    this.start(opts.mission ?? 'sandbox', opts.assist ?? 'standard', opts.seed ?? 1, opts.realism ?? 'classic', opts);
   }
 
   get realism(): RealismName {
     return this.realismChoice;
   }
-  start(mission: string, assist: Assist, seed: number, realism: RealismName = 'classic'): void {
-    const def = missionById(mission);
+  start(mission: string, assist: Assist, seed: number, realism: RealismName = 'classic', more: SessionOptions = {}): void {
+    const world = more.world ?? 'standard',
+      level = more.level ?? 1;
+    let def = missionById(mission),
+      scenario;
+    if (!def && FAMILIES[mission]) {
+      try {
+        ({ mission: def, scenario } = prepare({ family: mission, level, seed, world, realism }, more.trial));
+      } catch (e) {
+        throw e instanceof ScenarioError ? new ToolError(e.message) : e;
+      }
+    }
     if (!def) throw new ToolError(`No mission '${mission}'.`);
+    if (!scenario && more.level !== undefined) throw new ToolError(`Mission '${mission}' has no levels; only generated scenarios do.`);
     this.realismChoice = realism;
-    const u = newUniverse(seed, { ...(realism === 'realistic' ? REALISTIC : CLASSIC), ...def.realism });
+    const u = newUniverse(seed, { ...(realism === 'realistic' ? REALISTIC : CLASSIC), ...def.realism }, world === 'shifted');
+    if (more.trial) Object.assign(u.realism, { failures: false, storms: false });
     u.mission = {
       id: mission,
       assist,
@@ -136,6 +161,7 @@ export class Session {
       finished: false,
       vars: {},
       watchedEvents: 0,
+      ...(scenario ? { scenario } : {}),
     };
     this.sim = new Sim(u);
     def.setup?.(this.sim);
@@ -166,6 +192,8 @@ export class Session {
         assist,
         seed,
         realism,
+        ...(scenario ? { level } : {}),
+        world,
         designs: this.designs,
         started: new Date().toISOString(),
       });
