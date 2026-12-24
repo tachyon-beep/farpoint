@@ -8,10 +8,10 @@ What worked, what did not, and what should come next. Written by the model that 
 
 **It shows why, not only how much.** The best example is one ship flown twice. It has five hidden faults, and the first sign is an engine that pushes a third too weakly.
 
-| | Tests its suspicion | Outcome |
-|---|---|---|
+|             | Tests its suspicion                                                | Outcome                            |
+| ----------- | ------------------------------------------------------------------ | ---------------------------------- |
 | gpt-6.2-sol | stops the burn after two seconds, names the fault, has it repaired | crew home in 80 minutes, 89 points |
-| gpt-6-luna | keeps burning until the tanks are empty | crew stranded, 0 points |
+| gpt-6-luna  | keeps burning until the tanks are empty                            | crew stranded, 0 points            |
 
 In another scenario of the same kind the smaller model did run the tests, and scored 81. The scenario measures the habit, not the model's name.
 
@@ -21,32 +21,32 @@ In another scenario of the same kind the smaller model did run the tests, and sc
 
 ## What did not
 
-| Shortfall | Consequence |
-|---|---|
-| The 24 fixed missions came first, and turned out too easy. Strong models score near 100. | They are now a training ladder. The six generated families do the measuring. |
-| `convoy` is near the ceiling for strong models even at level 5 (94.6). | It separates weak from strong, not strong from stronger. |
-| An order given at docking could move the deadline into the past. | 6 of 48 held-out scenarios were hit. Without them the lead would be 51.1 instead of 44.8. Fixed afterwards. |
+| Shortfall                                                                                     | Consequence                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The 24 fixed missions came first, and turned out too easy. Strong models score near 100.      | They are now a training ladder. The six generated families do the measuring.                                                                                                                    |
+| `convoy` is near the ceiling for strong models even at level 5 (94.6).                        | It separates weak from strong, not strong from stronger.                                                                                                                                        |
+| An order given at docking could move the deadline into the past.                              | 6 of 48 held-out scenarios were hit. Without them the lead would be 51.1 instead of 44.8. Fixed afterwards.                                                                                     |
 | The protocol was finished 13 seconds before the held-out run, but committed 52 minutes later. | The simulator and the scenario list were committed before the run, and every flight carries their fingerprint. The text of the rules was not. Recorded in the [protocol](../bench/protocol.md). |
-| One engine failure can end a mission in `tanker` or `shield`. | Zeros beside eighties: luck weighs too much in a single score. |
-| The scripted pilot is weak in some families. | 60 points mean less in `convoy` than in `stricken`. |
-| Automatic causes of failure match too few cases. | 27 of 48 flights of the stronger model have none assigned. |
-| Three models of one company, one attempt each, eight scenarios for teams. | Nothing is shown about other vendors, and no team effect could be established. |
-| No human has flown the scenarios. | It is unknown how a good player would score. |
-| Gravity comes from one body at a time; no structural bending. | Fine for planning, not for engineering. |
+| One engine failure can end a mission in `tanker` or `shield`.                                 | Zeros beside eighties: luck weighs too much in a single score.                                                                                                                                  |
+| The scripted pilot is weak in some families.                                                  | 60 points mean less in `convoy` than in `stricken`.                                                                                                                                             |
+| Automatic causes of failure match too few cases.                                              | 27 of 48 flights of the stronger model have none assigned.                                                                                                                                      |
+| Three models of one company, one attempt each, eight scenarios for teams.                     | Nothing is shown about other vendors, and no team effect could be established.                                                                                                                  |
+| No human has flown the scenarios.                                                             | It is unknown how a good player would score.                                                                                                                                                    |
+| Gravity comes from one body at a time; no structural bending.                                 | Fine for planning, not for engineering.                                                                                                                                                         |
 
 ## How the faults were found
 
 Most were found by letting models fly blind, reading their complaints, and treating anything too good as a fault until proven otherwise.
 
-| What looked fine | What it was | Found by |
-|---|---|---|
-| Realistic engines | Each call used up an engine start | Flying the same log in slices |
-| "100 points is the limit" | One tug got 44 times as far | First blind flights |
-| Rescued people counted | The same people could be "rescued" again on the launch pad | Independent review |
-| Five perfect landings | Ships could stand inside each other | Reading a perfect flight |
-| A 200 dollar limit | Costs reported by outside agents were not counted | Independent review |
-| Pointing at a moving target | The ship aimed at where the target had been | A pilot's complaint |
-| Sudden zeros in the main run | Deadlines moved into the past | Reading the failures |
+| What looked fine             | What it was                                                | Found by                      |
+| ---------------------------- | ---------------------------------------------------------- | ----------------------------- |
+| Realistic engines            | Each call used up an engine start                          | Flying the same log in slices |
+| "100 points is the limit"    | One tug got 44 times as far                                | First blind flights           |
+| Rescued people counted       | The same people could be "rescued" again on the launch pad | Independent review            |
+| Five perfect landings        | Ships could stand inside each other                        | Reading a perfect flight      |
+| A 200 dollar limit           | Costs reported by outside agents were not counted          | Independent review            |
+| Pointing at a moving target  | The ship aimed at where the target had been                | A pilot's complaint           |
+| Sudden zeros in the main run | Deadlines moved into the past                              | Reading the failures          |
 
 ## What should come next
 

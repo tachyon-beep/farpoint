@@ -1,10 +1,10 @@
 # Farpoint
 
-**Can a language model fly a space mission?** Farpoint is a space-flight simulator built to find out. A model designs a rocket from parts, launches it, plans its orbits, docks, lands, repairs what breaks and brings the crew home, all through tool calls (MCP). Then it gets a score that means something.
+**Can a language model fly a space mission?** Farpoint is a space-flight simulator built to find out. A model designs a rocket from parts, launches it, plans its orbits, docks, lands, repairs what breaks and brings the crew home, all through tool calls (MCP). Then it gets a score you can check.
 
 ![Four moments from real benchmark flights: a launch, an asteroid being pushed aside, a landing and a re-entry](docs/media/hero.webp)
 
-*Recorded benchmark flights by language models, drawn by the browser viewer.*
+_Recorded benchmark flights by language models, drawn by the browser viewer._
 
 ## The result
 
@@ -18,13 +18,13 @@ Two models flew the same 48 held-out scenarios. The stronger one won by **44.8 p
 
 Clone the repository and open [`docs/index.html`](docs/index.html) in a browser. No server, no install, no key. Each page holds a whole flight in 3D that you can play, scrub and look around in.
 
-| Flight | What happens |
-|---|---|
-| **Pushing an asteroid aside** | A tug docks with a rock of unknown mass, 42,000 km out, and pushes. A second ship then rams it at 2.5 km/s. |
+| Flight                                     | What happens                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pushing an asteroid aside**              | A tug docks with a rock of unknown mass, 42,000 km out, and pushes. A second ship then rams it at 2.5 km/s.                                 |
 | **Nine people, nine orbits, two launches** | Eight castaways, little money, and a ninth distress call halfway. One of the rescued repairs a leak on the rescue ship. Everyone gets home. |
-| **Six ships, one landing site** | The base moves while six freighters are on approach. All land upright within 15 m of the new spot. |
-| **A dying engine, understood / ignored** | The same crippled ship twice. One model asks why the readings are odd, and saves the crew. The other keeps burning, and strands them. |
-| **Three agents who must talk** | Pilot, navigator and engineer each see only their own instruments. The engineer calls NO-GO two seconds into the burn. |
+| **Six ships, one landing site**            | The base moves while six freighters are on approach. All land upright within 15 m of the new spot.                                          |
+| **A dying engine, understood / ignored**   | The same crippled ship twice. One model asks why the readings are odd, and saves the crew. The other keeps burning, and strands them.       |
+| **Three agents who must talk**             | Pilot, navigator and engineer each see only their own instruments. The engineer calls NO-GO two seconds into the burn.                      |
 
 ![The viewer: the crew's instruments, and beside them in purple the true faults they cannot see](docs/media/viewer.webp)
 
@@ -44,7 +44,7 @@ To let a model fly, point any MCP client at it. With Claude Code, for example:
 claude mcp add farpoint -- node /path/to/farpoint/src/cli.ts mcp --mission luma-lander --lock --view 8420
 ```
 
-Then ask it: *"Read the briefing and the guides you need, plan with numbers, fly the mission and finish it."* It should begin with `get_briefing`. Watch at http://localhost:8420. Once that works, try a generated scenario with `--mission tanker --level 3`.
+Then ask it: _"Read the briefing and the guides you need, plan with numbers, fly the mission and finish it."_ It should begin with `get_briefing`. Watch at http://localhost:8420. Once that works, try a generated scenario with `--mission tanker --level 3`.
 
 **Who flies, the model or the tools?** You choose. At `manual` assist the model gets controls, flight programs it writes itself, and predictions. `standard`, used in the benchmark, adds planners for single burns and transfers. Only `full` has autopilots that launch, land or dock.
 
@@ -84,15 +84,15 @@ flowchart LR
   H --> I[Statistics and report]
 ```
 
-| | |
-|---|---|
-| `src/core` | physics, vehicles, faults, planning |
-| `src/scenarios`, `src/missions` | six generated families, 24 fixed missions, scoring |
-| `src/server` | tools, sessions, divided teams, MCP and HTTP |
-| `src/bench`, `bench` | benchmark, suites, protocol, results |
-| `viewer` | browser client |
-| `showcase`, `docs` | the recorded flights and charts, how they are made, documentation |
-| `openspec` | specifications, and the plans behind each stage |
+|                                 |                                                                   |
+| ------------------------------- | ----------------------------------------------------------------- |
+| `src/core`                      | physics, vehicles, faults, planning                               |
+| `src/scenarios`, `src/missions` | six generated families, 24 fixed missions, scoring                |
+| `src/server`                    | tools, sessions, divided teams, MCP and HTTP                      |
+| `src/bench`, `bench`            | benchmark, suites, protocol, results                              |
+| `viewer`                        | browser client                                                    |
+| `showcase`, `docs`              | the recorded flights and charts, how they are made, documentation |
+| `openspec`                      | specifications, and the plans behind each stage                   |
 
 Two runtime dependencies: the MCP SDK and zod. TypeScript runs directly, without a build step; only the viewer is bundled.
 

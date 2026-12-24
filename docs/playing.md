@@ -25,14 +25,14 @@ node src/cli.ts serve --mission farside --assist standard --lock
 
 Each member connects to `http://localhost:8420/mcp?name=<name>&role=<role>`. All share one mission and one clock.
 
-| Role | May do |
-|---|---|
-| director | everything (in a divided team: contracts, override, end of mission) |
-| pilot | fly, advance time, plan, science |
-| navigator | plan burns, set targets |
-| engineer | design, launch, operate parts, recover |
-| scientist | experiments and crew |
-| observer | read only |
+| Role      | May do                                                              |
+| --------- | ------------------------------------------------------------------- |
+| director  | everything (in a divided team: contracts, override, end of mission) |
+| pilot     | fly, advance time, plan, science                                    |
+| navigator | plan burns, set targets                                             |
+| engineer  | design, launch, operate parts, recover                              |
+| scientist | experiments and crew                                                |
+| observer  | read only                                                           |
 
 ## Divide the information
 
@@ -66,14 +66,14 @@ For testing, use these rather than the fixed missions: they cannot be memorised,
 node src/cli.ts serve --mission tanker --level 4 --seed 7 --realism realistic --lock
 ```
 
-| Family | Scored on | What it tests |
-|---|---|---|
-| tanker | propellant delivered to a depot for a fixed sum | vehicle optimisation, reuse |
-| castaways | people brought home, weighted by health | triage, scheduling |
-| prospector | science weighted by destination, under a mass limit | choosing where to go |
-| shield | how far an asteroid of unknown mass is moved aside | acting under uncertainty |
-| stricken | crew, ship and margin saved after a failure in mid-flight | diagnosis, improvisation |
-| convoy | cargo landed by ships that arrive minutes apart | parallel work, precise landings |
+| Family     | Scored on                                                 | What it tests                   |
+| ---------- | --------------------------------------------------------- | ------------------------------- |
+| tanker     | propellant delivered to a depot for a fixed sum           | vehicle optimisation, reuse     |
+| castaways  | people brought home, weighted by health                   | triage, scheduling              |
+| prospector | science weighted by destination, under a mass limit       | choosing where to go            |
+| shield     | how far an asteroid of unknown mass is moved aside        | acting under uncertainty        |
+| stricken   | crew, ship and margin saved after a failure in mid-flight | diagnosis, improvisation        |
+| convoy     | cargo landed by ships that arrive minutes apart           | parallel work, precise landings |
 
 - **Levels 1 to 5** set funds and time to 2, 1.6, 1.35, 1.2 and 1.1 times what a plain scripted solution needs on that very instance. Every instance is proven by flying that solution first, so starting one takes a few seconds. Instances that cannot be proven are refused, with another seed suggested.
 - **Score:** 0 for nothing, 60 for the scripted result, 100 at a stated bound. Where the bound is a natural maximum the scale is linear; where there is none, every further doubling earns the same. Losing a crew member you launched costs 20.
@@ -86,46 +86,46 @@ The proof leaves out random failures and flares. In realistic mode an instance c
 
 A training ladder. "Slack" is the budget divided by the cost of the scripted solution: these missions are generous, and strong models score close to 100.
 
-| Id | Tier | Goal | Slack |
-|---|---|---|---|
-| hop, space | 1 | Suborbital crewed flights | 5.2, 2.0 |
-| orbit | 2 | Satellite to 100 km | 2.4 |
-| crew-orbit | 3 | Crew to orbit and back | 3.4 |
-| sync, constellation | 3 | Stationary relay; three relays 120 degrees apart | 3.9, 2.9 |
-| docking, luma-flyby | 3 | Visit a station; pass close to the near moon | 4.0, 2.0 |
-| luma-lander | 3 | Soft landing on the near moon | 2.7 |
-| resupply | 3 | Feed a stranded station crew before they starve | 4.1 |
-| rescue, lifeboat | 4 | Stranded crew; crippled ship mid-flight | 4.7, - |
-| depot, dead-bird | 4 | Fill an orbital propellant depot; find and repair a silent observatory | 4.2, 4.9 |
-| farside, luma-crew, pip-sample, rusk-orbit | 5 | Relay plus far-side landing; crewed landing; sample return; another planet | 3.4, 2.4, 6.4, 2.5 |
-| storm-watch, homestead | 5 | Keep a crew alive through a solar flare at Luma; mine ore and refuel off-world | 2.6, 2.5 |
-| rusk-lander, grand-tour | 6 | Landing in thin air; gas giant and its moons | 3.2, 4.7 |
-| deflection | 6 | Move or strike an asteroid of uncertain mass before it hits | 7.5 |
-| campaign | 6 | Run an agency for 240 days: contracts, funds, reputation, research | - |
-| sandbox | - | No goals, checkpoints allowed | - |
+| Id                                         | Tier | Goal                                                                           | Slack              |
+| ------------------------------------------ | ---- | ------------------------------------------------------------------------------ | ------------------ |
+| hop, space                                 | 1    | Suborbital crewed flights                                                      | 5.2, 2.0           |
+| orbit                                      | 2    | Satellite to 100 km                                                            | 2.4                |
+| crew-orbit                                 | 3    | Crew to orbit and back                                                         | 3.4                |
+| sync, constellation                        | 3    | Stationary relay; three relays 120 degrees apart                               | 3.9, 2.9           |
+| docking, luma-flyby                        | 3    | Visit a station; pass close to the near moon                                   | 4.0, 2.0           |
+| luma-lander                                | 3    | Soft landing on the near moon                                                  | 2.7                |
+| resupply                                   | 3    | Feed a stranded station crew before they starve                                | 4.1                |
+| rescue, lifeboat                           | 4    | Stranded crew; crippled ship mid-flight                                        | 4.7, -             |
+| depot, dead-bird                           | 4    | Fill an orbital propellant depot; find and repair a silent observatory         | 4.2, 4.9           |
+| farside, luma-crew, pip-sample, rusk-orbit | 5    | Relay plus far-side landing; crewed landing; sample return; another planet     | 3.4, 2.4, 6.4, 2.5 |
+| storm-watch, homestead                     | 5    | Keep a crew alive through a solar flare at Luma; mine ore and refuel off-world | 2.6, 2.5           |
+| rusk-lander, grand-tour                    | 6    | Landing in thin air; gas giant and its moons                                   | 3.2, 4.7           |
+| deflection                                 | 6    | Move or strike an asteroid of uncertain mass before it hits                    | 7.5                |
+| campaign                                   | 6    | Run an agency for 240 days: contracts, funds, reputation, research             | -                  |
+| sandbox                                    | -    | No goals, checkpoints allowed                                                  | -                  |
 
 ## Difficulty
 
 `--assist` sets which tools exist for the model, not what it is told.
 
-| Level | Adds | Score factor |
-|---|---|---|
-| manual | controls, flight programs, node prediction | 1.0 |
-| standard | node execution, transfer planner, optimiser, landing and link forecasts | 0.9 |
-| full | ascent, landing, rendezvous and docking autopilots | 0.75 |
+| Level    | Adds                                                                    | Score factor |
+| -------- | ----------------------------------------------------------------------- | ------------ |
+| manual   | controls, flight programs, node prediction                              | 1.0          |
+| standard | node execution, transfer planner, optimiser, landing and link forecasts | 0.9          |
+| full     | ascent, landing, rendezvous and docking autopilots                      | 0.75         |
 
 ### Realism
 
 `--realism realistic` adds hazards. The default, `classic`, leaves them out so older results stay comparable; missions that depend on a hazard switch it on themselves.
 
-| Hazard | Effect | Answer |
-|---|---|---|
-| Failures | engines, tanks, antennas, panels, parachutes | spare parts, high build quality, reset, repair by an engineer |
-| Wind and loads | sideways winds bend or break a rocket flown off its airflow | forecasts, waiting, a gentler turn |
-| Engine limits | few restarts, minimum throttle | burn planning |
-| Life support | crews eat supplies and starve | supply boxes, recycler, resupply |
-| Solar flares | radiation, shorter radio range | shelter, turning the tail to the star, shadow, going home |
-| Radio | light delay to distant uncrewed craft, blackout in entry plasma | programs uploaded in advance |
+| Hazard         | Effect                                                          | Answer                                                        |
+| -------------- | --------------------------------------------------------------- | ------------------------------------------------------------- |
+| Failures       | engines, tanks, antennas, panels, parachutes                    | spare parts, high build quality, reset, repair by an engineer |
+| Wind and loads | sideways winds bend or break a rocket flown off its airflow     | forecasts, waiting, a gentler turn                            |
+| Engine limits  | few restarts, minimum throttle                                  | burn planning                                                 |
+| Life support   | crews eat supplies and starve                                   | supply boxes, recycler, resupply                              |
+| Solar flares   | radiation, shorter radio range                                  | shelter, turning the tail to the star, shadow, going home     |
+| Radio          | light delay to distant uncrewed craft, blackout in entry plasma | programs uploaded in advance                                  |
 
 `--realism expert` hides failures. The crew only learns that readings deviate, instruments can be wrong themselves, and the cause has to be found by comparing readings and running tests before a repair works. See `get_guide diagnosis`.
 
@@ -160,4 +160,3 @@ Every session writes a JSONL log with the state hash after each call. `node src/
 The scripted solutions are guaranteed for seed 1 in classic mode. They do not react to trouble, so several fail in realistic mode. Most also work on other seeds; `grand-tour` does not on some, because its script ignores how each flyby bends the path.
 
 Left out: gravity from several bodies at once, structural flex, detailed aerodynamics, a drag-and-drop editor.
-

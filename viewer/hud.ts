@@ -515,7 +515,12 @@ export class Hud {
           el(
             'li',
             { className: i === now ? 'now' : '' },
-            el('button', { className: 'seek', title: 'Play from here', onclick: () => this.onMoment(m) }, el('time', null, fmtClock(m.ut)), m.text),
+            el(
+              'button',
+              { className: 'seek', title: 'Play from here', onclick: () => this.onMoment(m) },
+              el('time', null, fmtClock(m.ut)),
+              m.text,
+            ),
           ),
         ),
       ),
