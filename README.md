@@ -91,11 +91,13 @@ Every session writes a JSONL log with the state hash after each call. `node src/
 
 ## What is simulated
 
-- Patched-conic gravity in a system of one star, 6 planets and 8 moons, with terrain, oceans, atmospheres and biomes
+- Patched-conic gravity in a system of one star, 7 planets and 7 moons, with terrain, oceans, atmospheres and biomes
 - 6-axis vehicle motion, staging, propellant flow and fuel lines, isp by pressure, gimbal, fins, reaction wheels, RCS
 - Drag, lift, Mach effects, stability, entry heating, ablation, parachutes, touchdown, tipping and break-up
 - Power and shadow, radio range and line of sight with relays, science by place, crew and EVA, docking, mining, rovers
 - Any number of vessels at once, including boosters and relays
+
+The scripted solutions are guaranteed for seed 1. Most also work on other seeds; `grand-tour` does not on some, because its script ignores how each flyby bends the path.
 
 Left out: gravity from several bodies at once, structural flex, detailed aerodynamics, signal delay, a drag-and-drop editor.
 

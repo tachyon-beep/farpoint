@@ -3,7 +3,7 @@ import { air, bodyAbs, bodyState, latLon, spin, surfaceHeight, toFixed, type Bod
 import { orbitInfo, type OrbitInfo } from './orbit.ts';
 import { G0 } from './parts.ts';
 import type { Universe, Vessel } from './types.ts';
-import { burns, capacity, def, massProps, topo, total } from './vessel.ts';
+import { burns, capacity, def, massProps, netThrust, topo, total } from './vessel.ts';
 
 export const bodyOf = (u: Universe, v: Vessel): Body => u.sys.bodies[v.body];
 export const altitude = (u: Universe, v: Vessel): number => len(v.r) - bodyOf(u, v).radius;
@@ -72,7 +72,7 @@ export function portSide(v: Vessel, id: string): 1 | -1 {
  */
 export function stopAgl(u: Universe, v: Vessel): number {
   const b = bodyOf(u, v), bs = burns(v, 1, air(b, altitude(u, v)).p / 101325);
-  const T = bs.reduce((s, x) => s + x.thrust, 0), md = bs.reduce((s, x) => s + x.mdot, 0);
+  const T = netThrust(bs), md = bs.reduce((s, x) => s + x.mdot, 0);
   if (T <= 0) return -1e9;
   let m = massProps(v).m, r = v.r, vel = airspeed(u, v), t = 0;
   const T0 = Math.max(0.05, (len(vel) * m) / T / 60);
@@ -89,7 +89,7 @@ export function stopAgl(u: Universe, v: Vessel): number {
   return len(r) - b.radius - surfaceHeight(b, norm(toFixed(b, r, u.ut))) - com;
 }
 
-const thrustNow = (u: Universe, v: Vessel, k: number): number => burns(v, k, air(bodyOf(u, v), altitude(u, v)).p / 101325).reduce((s, b) => s + b.thrust, 0);
+const thrustNow = (u: Universe, v: Vessel, k: number): number => netThrust(burns(v, k, air(bodyOf(u, v), altitude(u, v)).p / 101325));
 const grav = (u: Universe, v: Vessel): number => bodyOf(u, v).mu / dot(v.r, v.r);
 const rel = (u: Universe, v: Vessel): { r: V3; v: V3 } => relTarget(u, v) ?? { r: [NaN, 0, 0], v: [NaN, 0, 0] };
 /** Offset of the target port from this vessel's free port, and velocity relative to the target, in vessel axes [right, up, forward]. */

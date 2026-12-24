@@ -59,6 +59,9 @@ export function build(d: Design): { craft: Craft | null; errors: string[] } {
     const count = dp.count ?? 1;
     if (!Number.isInteger(count) || count < 1 || count > 12) { errors.push(`'${dp.id}': count must be an integer from 1 to 12.`); return; }
     if (count > 1 && at !== 'side') { errors.push(`'${dp.id}': count above 1 needs at: "side".`); return; }
+    const reach = (PARTS[parents[0].def].h + pd.h) / 2;
+    if (Math.abs(dp.offset ?? 0) > reach + 1e-9) { errors.push(`'${dp.id}': offset ${dp.offset} m leaves the side of '${dp.on}'; the limit is +/-${reach.toFixed(2)} m.`); return; }
+    if (parts.length + parents.length * count > 400) { errors.push(`'${dp.id}': the design would exceed 400 parts.`); return; }
     const list: VPart[] = [], many = parents.length * count > 1;
     for (const par of parents) {
       const b = def(par);

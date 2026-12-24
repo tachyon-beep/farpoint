@@ -99,7 +99,7 @@ export function status(s: Session, v: Vessel): Record<string, unknown> {
     ...(v.nodes.length ? { nodes: v.nodes.map((n) => ({ ...n, dv: nodeDv(n), eta: n.ut - u.ut })) } : {}),
     ...(v.ap ? { autopilot: `${v.ap.kind}: ${v.ap.phase}` } : {}), ...(v.prog ? { program: v.prog.done ? 'finished' : `phase ${v.prog.phase} ${v.prog.src.phases[v.prog.phase]?.name ?? ''}`.trim() } : {}),
     ...(hit ? { impact: { ...ground(s, b.id, hit, hit.ut, conicOf(u, v)), ...(b.atm ? { note: 'ignores air; see predict_landing' } : {}) } } : {}),
-    ...(t ? { target: { id: v.target!.id, distance: len(t.r), relative_speed: len(t.v), closing_speed: -dot(t.v, norm(t.r)), ...(other && other.body === v.body && !v.ground ? { closest_approach: closestApproach(u, v, other, Math.min(2 * o.period, 1e6) || 1e4) } : {}), ...portInfo(v, other) } } : {}),
+    ...(t ? { target: { id: v.target!.id, distance: len(t.r), relative_speed: len(t.v), closing_speed: -dot(t.v, norm(t.r)), ...(other && other.body === v.body && !v.ground && !other.ground ? { closest_approach: closestApproach(u, v, other, Math.min(2 * o.period, 1e6) || 1e4) } : {}), ...portInfo(v, other) } } : {}),
     ...(v.ground?.tipped || get('temperature') > 0.7 ? { alert: v.ground?.tipped ? 'tipped over; part_action self_right may work in low gravity' : `hottest part at ${(get('temperature') * 100).toFixed(0)}% of its limit` } : {}),
   };
 }
@@ -120,6 +120,9 @@ const brief = (s: Session, v: Vessel): Record<string, unknown> => {
 };
 const nextId = (v: Vessel): number => v.nodes.reduce((m, n) => Math.max(m, n.id), 0) + 1;
 const placeNode = (v: Vessel, n: Omit<Node, 'id'>): Node => { const x = { id: nextId(v), ...n }; v.nodes.push(x); v.nodes.sort((a, b) => a.ut - b.ut); return x; };
+const FAR = 3e9;
+/** Rejects times too distant to compute with. */
+const soon = (s: Session, t: number, what: string): number => (t <= s.sim.u.ut + FAR ? t : fail(`${what} is more than ${FAR} s ahead.`));
 const closed = (v: Vessel): void => { if (v.ground) fail(`${v.name} is on the surface; nodes apply to vessels in flight.`); };
 /** Trajectory just before a planned burn when earlier nodes exist. */
 const afterNodes = (s: Session, v: Vessel): Conic => (v.nodes.length ? predict(s.sim.u.sys, conicOf(s.sim.u, v), v.nodes).filter((p) => p.conic.t >= v.nodes[v.nodes.length - 1].ut - 1e-6)[0]?.conic ?? conicOf(s.sim.u, v) : conicOf(s.sim.u, v));
@@ -311,7 +314,7 @@ export const TOOLS: Record<string, Tool> = {
         case 'shutdown': for (const p of need((q) => { const d = def(q); return (d.engine && d.engine.fuel !== 'solid') || d.gen?.fuel || d.drill || d.refine; }, 'something that can be shut down')) p.on = false; break;
         case 'deploy': case 'retract': for (const p of need((q) => def(q).deploys, 'deployable')) p.dep = a.action === 'deploy' ? 1 : 0; v.rev++; break;
         case 'separate': separate(s.sim, v, need((q) => def(q).decouple, 'a decoupler or fairing')[0]); break;
-        case 'limit': if (!(a.value >= 0 && a.value <= 1)) fail('limit needs value from 0 to 1.'); for (const p of need((q) => def(q).engine, 'an engine')) p.limit = a.value; break;
+        case 'limit': if (!(a.value >= 0 && a.value <= 1)) fail('limit needs value from 0 to 1.'); for (const p of need((q) => def(q).engine && !(def(q).engine!.fuel === 'solid' && q.on), 'an engine whose thrust can be limited (a burning solid motor cannot)')) p.limit = a.value; break;
         case 'undock': {
           const docked = v.parts.filter((p) => p.dock), p = docked.find((q) => !a.part || q.id === a.part || q.dock!.other === a.part) ?? fail(`No docked port${a.part ? ` '${a.part}'` : ''} on ${v.name}. Docked ports: ${docked.map((q) => q.id).join(', ') || 'none'}.`), n = undock(s.sim, v, p.id);
           return { result: `Undocked. Vessels are now ${v.id} (${v.name}) and ${n.id} (${n.name}), drifting apart slowly.` };
@@ -385,7 +388,7 @@ export const TOOLS: Record<string, Tool> = {
   add_node: {
     desc: 'Plan an impulsive burn at universal time ut (or eta seconds from now) with prograde, normal and radial (outward) delta-v in m/s. Returns the predicted trajectory.', roles: N,
     input: z.object({ vessel: vessel.optional(), ut: num.optional(), eta: num.optional(), prograde: num.optional(), normal: num.optional(), radial: num.optional() }),
-    run: (s, a) => { const v = pick(s, a.vessel), u = s.sim.u, ut = a.ut ?? (a.eta !== undefined ? u.ut + a.eta : fail('Give ut or eta.')); closed(v); if (ut <= u.ut) fail(`ut ${ut} is in the past; now is ${u.ut.toFixed(1)}.`); return pilotPlan(s, v, { ut, prograde: a.prograde ?? 0, normal: a.normal ?? 0, radial: a.radial ?? 0 }, true, {}); },
+    run: (s, a) => { const v = pick(s, a.vessel), u = s.sim.u, ut = a.ut ?? (a.eta !== undefined ? u.ut + a.eta : fail('Give ut or eta.')); closed(v); soon(s, ut, 'ut'); if (ut <= u.ut) fail(`ut ${ut} is in the past; now is ${u.ut.toFixed(1)}.`); return pilotPlan(s, v, { ut, prograde: a.prograde ?? 0, normal: a.normal ?? 0, radial: a.radial ?? 0 }, true, {}); },
   },
   remove_nodes: { desc: 'Remove one node by id, or all nodes.', roles: N, input: z.object({ vessel: vessel.optional(), id: num.optional() }), run: (s, a) => { const armed = pick(s, a.vessel).ap?.kind === 'node', v = armed ? command(s, a.vessel) : pick(s, a.vessel), n = v.nodes.length; if (armed && !['director', 'pilot'].includes(s.role)) fail('A burn is armed on this vessel; only the pilot or director may cancel it.'); v.nodes = a.id === undefined ? [] : v.nodes.filter((x) => x.id !== a.id); if (v.ap?.kind === 'node') { v.ap = null; v.throttle = 0; } return { removed: n - v.nodes.length, nodes: v.nodes }; } },
   execute_node: {
@@ -398,7 +401,7 @@ export const TOOLS: Record<string, Tool> = {
     run: (s, a) => {
       const v = pick(s, a.vessel); closed(v);
       if (v.nodes.length) fail('Remove existing nodes first (remove_nodes); the search starts from the current orbit.');
-      const p = planTransfer(s.sim.u, v, (bodyBy(s, a.target) ?? fail(`No body '${a.target}'.`)).id, a.periapsis, { after: a.after_ut, maxWait: a.max_wait });
+      const p = planTransfer(s.sim.u, v, (bodyBy(s, a.target) ?? fail(`No body '${a.target}'.`)).id, a.periapsis, { after: a.after_ut === undefined ? undefined : soon(s, a.after_ut, 'after_ut'), maxWait: a.max_wait });
       if (typeof p === 'string') return fail(p);
       const { node, dv, predicted, ...rest } = p; void dv;
       return pilotPlan(s, v, node, a.add !== false, { ...rest, predicted_arrival: predicted ? { periapsis_km: km(predicted.periapsis), inclination: predicted.inclination, ...(predicted.inclination > 90 ? { note: 'arrives retrograde; run optimize_node with inclination 0 for a prograde arrival' } : {}) } : 'no encounter predicted; refine with optimize_node' });
@@ -415,6 +418,7 @@ export const TOOLS: Record<string, Tool> = {
       const v = pick(s, a.vessel), u = s.sim.u; closed(v);
       const o = v.target?.kind === 'vessel' ? u.vessels.find((x) => x.id === v.target!.id)! : fail('Target a vessel first with set_target.');
       if (o.body !== v.body) fail(`${o.name} is near ${o.body}, not ${v.body}.`);
+      if (o.ground) fail(`${o.name} is on the surface; land near it instead.`);
       if (v.nodes.length) fail('Remove existing nodes first.');
       const p = planIntercept(u, v, o); if (!p) return fail('No intercept found within the search window.');
       const c = nodeVector(bodyOf(u, v).mu, v.r, v.v, u.ut, p.node), pass = closestApproach(u, v, o, (p.arrive - p.node.ut) * 1.3, { body: v.body, t: p.node.ut, r: c.r, v: add(c.v, c.dv) });
@@ -429,7 +433,7 @@ export const TOOLS: Record<string, Tool> = {
       const b = bodyBy(s, a.body) ?? fail(`No body '${a.body}'.`);
       if (a.periapsis === undefined && a.apoapsis === undefined && a.inclination === undefined && a.period === undefined) fail('Give at least one of periapsis, apoapsis, inclination, period.');
       let start: Omit<Node, 'id'>, before = v.nodes;
-      if (a.start_ut !== undefined) { if (a.start_ut < u.ut + 10) fail('start_ut must be in the future.'); start = { ut: a.start_ut, prograde: 0, normal: 0, radial: 0 }; before = v.nodes.filter((n) => n.ut < a.start_ut); }
+      if (a.start_ut !== undefined) { soon(s, a.start_ut, 'start_ut'); if (a.start_ut < u.ut + 10) fail('start_ut must be in the future.'); start = { ut: a.start_ut, prograde: 0, normal: 0, radial: 0 }; before = v.nodes.filter((n) => n.ut < a.start_ut); }
       else { const n = (a.node === undefined ? v.nodes[v.nodes.length - 1] : v.nodes.find((x) => x.id === a.node)) ?? fail('No node to optimise: call add_node or plan_transfer first, or give start_ut to begin from a zero burn. (node is a node id.)'); start = { ut: n.ut, prograde: n.prograde, normal: n.normal, radial: n.radial }; before = v.nodes.filter((x) => x.ut < n.ut); }
       const zero = nodeDv(start) === 0, r = optimise(u, conicOf(u, v), before, start, { body: b.id, periapsis: a.periapsis, apoapsis: a.apoapsis, inclination: a.inclination, period: a.period }, { fixTime: a.fix_time ?? zero, iters: 110, dvScale: zero ? 5 : undefined });
       const later = v.nodes.filter((x) => !before.includes(x) && x.ut > start.ut && Math.abs(x.ut - start.ut) > 1e-6);
@@ -456,7 +460,7 @@ export const TOOLS: Record<string, Tool> = {
       if (a.mode === 'land') { if (!b.surface) fail(`${b.name} has no surface.`); if (orbitOf(u, v).ecc >= 1 && orbitOf(u, v).pe > b.radius + (b.atm?.height ?? 0)) fail('Capture into orbit first.'); ap.data = { lat: a.latitude ?? NaN, lon: a.longitude ?? NaN }; if (a.latitude !== undefined && a.longitude === undefined) fail('Give both latitude and longitude.'); }
       if (['rendezvous', 'match', 'dock'].includes(a.mode)) {
         const o = v.target?.kind === 'vessel' ? u.vessels.find((x) => x.id === v.target!.id)! : fail('Target a vessel first with set_target.');
-        if (o.body !== v.body) fail(`${o.name} is not in the same sphere of influence.`);
+        if (o.body !== v.body || o.ground) fail(`${o.name} is not in flight in the same sphere of influence.`);
         if (a.mode === 'rendezvous') ap.phase = 'plan';
         if (a.mode === 'dock') {
           const goal = o.parts.find((q) => q.id === v.target!.port) ?? fail('The target has no free docking port.');

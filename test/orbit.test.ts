@@ -77,3 +77,8 @@ test('encounter search agrees with brute force on trajectories aimed near moons'
   }
   assert.ok(hits > 60 && misses > 10, `${hits} hits, ${misses} misses`);
 });
+
+test('a nearly parabolic bound orbit is searched in bounded time', () => {
+  const c = { body: 'aurel', t: 41029434.09877334, r: [-63493510538.85477, 11602819795.020432, 1256071108.7120218] as V3, v: [407.1020803228231, -5816.588819127586, 1523.0390291189387] as V3 }, t0 = performance.now(), ev = nextEvent(makeSystem(7), c, true);
+  assert.ok(ev.t <= c.t + 1e9 + 1); assert.ok(performance.now() - t0 < 1000);
+});

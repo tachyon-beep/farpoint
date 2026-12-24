@@ -4,7 +4,6 @@ import { kepler, orbitInfo } from './orbit.ts';
 import type { Universe, Vessel, VPart, ScienceData } from './types.ts';
 import { capacity, crewOf, def, draw, store, total } from './vessel.ts';
 import { altitude, bodyOf } from './telemetry.ts';
-import { costOf } from './design.ts';
 import type { Sim } from './sim.ts';
 
 // ---- Power -------------------------------------------------------------------
@@ -33,14 +32,22 @@ export function powerRates(u: Universe, v: Vessel, dt = 0): { gen: number; use: 
 }
 
 export function power(sim: Sim, v: Vessel, dt: number): void {
-  const u = sim.u, { gen, use } = powerRates(u, v, dt);
-  for (const p of v.parts) { const g = def(p).gen; if (g?.fuel && p.on && draw(v, 'methalox', g.fuel * dt) < g.fuel * dt * 0.9) p.on = false; }
+  const u = sim.u;
+  // A fuel cell that runs short this step gives only the charge its fuel paid for.
+  let partial = 0;
+  for (const p of v.parts) {
+    const g = def(p).gen;
+    if (!g?.fuel || !p.on || dt <= 0) continue;
+    const f = draw(v, 'methalox', g.fuel * dt) / (g.fuel * dt);
+    if (f < 0.999) { p.on = false; partial += g.ec * f; }
+  }
+  const rates = powerRates(u, v, dt), use = rates.use, gen = rates.gen + partial;
   const net = (gen - use) * dt;
   if (net > 0) store(v, 'ec', net); else draw(v, 'ec', -net);
   const dead = !crewOf(v).length && total(v, 'ec') < 0.01;
   if (dead !== v.dead) {
     v.dead = dead;
-    if (dead) { v.throttle = 0; v.ap = null; sim.event(v, 'power_out', `${v.name} ran out of electric charge and is uncontrollable until it recharges.`, true); }
+    if (dead) { v.throttle = 0; v.ap = null; v.push = null; sim.event(v, 'power_out', `${v.name} ran out of electric charge and is uncontrollable until it recharges.`, true); }
     else sim.event(v, 'power_restored', `${v.name} has power again.`);
   }
 }
@@ -72,14 +79,14 @@ export function comms(sim: Sim): void {
   const how = craft.map(() => ''), queue: number[] = [];
   craft.forEach((v, i) => {
     const R = Math.sqrt(antennaPower(v, false) * GROUND);
-    if (len(sub(at[i], home)) < R && clear(at[i], home, u.sys.home)) { how[i] = 'direct'; if (antennaPower(v, true)) queue.push(i); }
+    if (len(sub(at[i], home)) < R && clear(at[i], home, u.sys.home)) { how[i] = 'direct'; if (!v.dead && antennaPower(v, true)) queue.push(i); }
   });
   while (queue.length) {
     const k = queue.shift()!, pw = antennaPower(craft[k], true);
     craft.forEach((v, i) => {
       if (how[i] || len(sub(at[i], at[k])) > Math.sqrt(antennaPower(v, false) * pw) || !clear(at[i], at[k])) return;
       how[i] = `relay ${craft[k].name}`;
-      if (antennaPower(v, true)) queue.push(i);
+      if (!v.dead && antennaPower(v, true)) queue.push(i);
     });
   }
   craft.forEach((v, i) => {
@@ -208,7 +215,7 @@ export function moveCrew(sim: Sim, from: Vessel, name: string, to: Vessel, part?
 export function recover(sim: Sim, v: Vessel): string {
   const u = sim.u, b = bodyOf(u, v);
   if (b.id !== u.sys.home || !v.ground) throw new Error(`Recovery needs the vessel landed or splashed down on ${u.sys.bodies[u.sys.home].name}.`);
-  const dir = norm(toFixed(b, v.r, u.ut)), arc = Math.acos(clamp(dir[0], -1, 1)) * b.radius, k = clamp(0.98 - arc / 2.2e6, 0.1, 0.98), refund = costOf(v) * k;
+  const dir = norm(toFixed(b, v.r, u.ut)), arc = Math.acos(clamp(dir[0], -1, 1)) * b.radius, k = clamp(0.98 - arc / 2.2e6, 0.1, 0.98), refund = v.parts.reduce((s, p) => s + def(p).cost, 0) * k;
   let sci = 0;
   for (const p of v.parts) for (const d of p.data) sci += credit(sim, d, 1, 'returned');
   const crew = crewOf(v), been = new Set([...v.visited, ...crew.flatMap((c) => u.crew[c].been ?? [])]);

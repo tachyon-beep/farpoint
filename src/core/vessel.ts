@@ -237,11 +237,11 @@ export function analyse(src: Craft, live = false): StageReport[] {
 export function authority(v: Vessel, mp: MassProps, bs: Burn[], q: number, finGain: number): { wheel: number; gimbal: V3; fin: V3; rcs: V3 } {
   const t = topo(v), gimbal: V3 = [0, 0, 0], fin: V3 = [0, 0, 0], rcs: V3 = [0, 0, 0];
   let wheel = 0;
-  const powered = total(v, 'ec') > 0.01;
+  const powered = total(v, 'ec') > 0.01, jets = v.rcs && total(v, 'mono') > 0;
   for (const p of v.parts) {
     const d = PARTS[p.def];
     if (d.torque && powered) wheel += d.torque;
-    if (d.rcs && v.rcs) {
+    if (d.rcs && jets) {
       const k = Math.abs(p.pos[2] - mp.com[2]), rad = Math.hypot(p.pos[0] - mp.com[0], p.pos[1] - mp.com[1]);
       rcs[0] += d.rcs.thrust * Math.max(k, rad * 0.7); rcs[1] += d.rcs.thrust * Math.max(k, rad * 0.7); rcs[2] += d.rcs.thrust * rad;
     }
@@ -259,6 +259,8 @@ export function authority(v: Vessel, mp: MassProps, bs: Burn[], q: number, finGa
   return { wheel, gimbal, fin, rcs };
 }
 
+/** Thrust along the nose; engines facing backwards after docking count against it. */
+export const netThrust = (bs: Burn[]): number => bs.reduce((s, b) => s + b.thrust * b.e.dir, 0);
 export const thrustTorque = (bs: Burn[], com: V3): V3 => {
   let q: V3 = [0, 0, 0];
   for (const b of bs) q = add(q, cross(sub(b.e.pos, com), [0, 0, b.thrust * b.e.dir]));

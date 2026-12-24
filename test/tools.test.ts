@@ -22,7 +22,7 @@ test('identical calls give identical state, and a log replays to the same hashes
   assert.equal(a.log === null, false);
   const r = replay(a.log!); assert.ok(r.match); assert.ok(r.calls > 15); assert.equal(a.score, b.score);
   const lines = readFileSync(a.log!, 'utf8').trim().split('\n'), i = lines.findIndex((l) => l.includes('"tool":"autopilot"'));
-  lines[i] = lines[i].replace('"mode":"ascent"', '"mode":"ascent","inclination":3'); const bad = join(dir, 'bad.jsonl'); writeFileSync(bad, lines.join('\n'));
+  lines[i] = lines[i].replace('"mode":"ascent"', '"mode":"ascent","inclination":3'); const bad = join(dir, 'bad.jsonl'); writeFileSync(bad, lines.slice(0, i + 2).join('\n'));
   assert.equal(replay(bad).match, false);
 });
 

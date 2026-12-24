@@ -68,7 +68,8 @@ export function nextEvent(sys: System, c: Conic, predict = false, only?: string,
     const low = b.radius + b.relief + 500;
     if (o.pe < low) { if (r > low) offer(at(low, false), 'low'); else offer(c.t + Math.max(0.5, (0.3 * Math.max(0, r - b.radius - surfaceHeight(b, norm(toFixed(b, c.r, c.t))))) / len(c.v)), 'low'); }
   }
-  const window = Math.min(best.t, tMax, c.t + (Number.isFinite(o.period) ? o.period : Infinity));
+  // Nearly parabolic bound orbits have periods of billions of years: look at most 1e9 s ahead at a time.
+  const window = Math.min(best.t, tMax, c.t + (Number.isFinite(o.period) ? Math.min(o.period, 1e9) : Infinity));
   let watch = false;
   for (const id of sys.children[c.body]) {
     if (only && id !== only) continue;

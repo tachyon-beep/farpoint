@@ -76,8 +76,10 @@ function regroup(sim: Sim, v: Vessel, groups: VPart[][], kick: number): Vessel[]
 
 /** Fires a decoupler, fairing or undocks. */
 export function separate(sim: Sim, v: Vessel, p: VPart): void {
-  const gone = new Set(dropped(v, p)), rest = v.parts.filter((x) => !gone.has(x));
-  if (!rest.length) return;
+  if (!p.parent) return;
+  const gone = new Set(dropped(v, p)), rest = v.parts.filter((x) => !gone.has(x)), below = topo(v).kids.get(p.id)!;
+  // A payload that can fly on sheds the spent decoupler.
+  if (below.length === 1 && [...gone].some((x) => def(x).probe || def(x).crew)) gone.delete(p);
   regroup(sim, v, [rest, [...gone]], def(p).decouple === 'radial' ? 4 : 1);
 }
 
@@ -85,15 +87,14 @@ export function fireStage(sim: Sim, v: Vessel): string {
   const ids = v.stages.shift();
   if (!ids) return 'No stages left.';
   v.stageNo++;
-  const did: string[] = [];
-  for (const id of ids) {
-    const p = topo(v).byId.get(id);
-    if (!p) continue;
+  const did: string[] = [], parts = ids.map((id) => topo(v).byId.get(id)).filter((p) => p !== undefined);
+  // Ignite first: a decoupler in the same stage may carry the engine away.
+  for (const p of parts) {
     const d = def(p);
-    if (d.engine) { p.on = true; did.push(`ignite ${id}`); }
-    if (d.chute && p.dep === 0) { p.used = true; did.push(`arm ${id}`); }
-    if (d.decouple) { separate(sim, v, p); did.push(`separate ${id}`); }
+    if (d.engine) { p.on = true; did.push(`ignite ${p.id}`); }
+    if (d.chute && p.dep === 0) { p.used = true; did.push(`arm ${p.id}`); }
   }
+  for (const p of parts) if (def(p).decouple && v.parts.includes(p)) { separate(sim, v, p); did.push(`separate ${p.id}`); }
   if (v.launched === null) { v.launched = sim.u.ut; sim.u.launches++; }
   sim.touch(v);
   const msg = `Stage ${v.stageNo}: ${did.join(', ') || 'nothing to do'}.`;
@@ -106,6 +107,7 @@ export function destroy(sim: Sim, v: Vessel, ids: string[], why: string): void {
   const dead = new Set(ids), u = sim.u;
   for (const p of v.parts) if (dead.has(p.id)) for (const c of p.crew) { u.crew[c] = { name: c, status: 'lost' }; sim.event(v, 'crew_lost', `${c} was lost.`, true); }
   const rest = v.parts.filter((p) => !dead.has(p.id));
+  for (const p of rest) if (p.dock && dead.has(p.dock.other)) delete p.dock;
   const label = ids.length > 6 ? `${ids.slice(0, 6).join(', ')} and ${ids.length - 6} more` : ids.join(', ');
   sim.event(v, 'part_destroyed', `Destroyed: ${label}. Cause: ${why}`, true);
   if (!rest.length) { sim.event(v, 'vessel_lost', `${v.name} was destroyed. ${why}`, true); sim.remove(v); return; }
@@ -133,7 +135,7 @@ export function destroy(sim: Sim, v: Vessel, ids: string[], why: string): void {
 /** Resolves a touchdown: rest, tip over or crumple. */
 export function contact(sim: Sim, v: Vessel): void {
   const u = sim.u, b = bodyOf(u, v), up = norm(v.r), s = airspeed(u, v), dir = norm(toFixed(b, v.r, u.ut)), water = b.ocean && terrain(b, dir) < 0;
-  const hs = Math.sqrt(Math.max(0, dot(s, s) - dot(s, up) ** 2)), v0 = -dot(s, up);
+  const hs = Math.sqrt(Math.max(0, dot(s, s) - dot(s, up) ** 2)), v0 = Math.max(-dot(s, up), water ? 0 : -dot(s, toInertial(b, surfaceNormal(b, dir), u.ut)));
   let vs = v0;
   const why = (tol: number, what: string): string => `hit ${water ? 'water' : 'ground'} at ${v0.toFixed(1)} m/s vertical, ${hs.toFixed(1)} m/s horizontal (${what} survives ${tol} m/s)`;
   for (let i = 0; i < 40; i++) {
@@ -195,7 +197,9 @@ export function dock(sim: Sim, a: Vessel, pa: string, b: Vessel, pb: string): vo
     const m = p as VPart & { moved?: boolean };
     if (!m.moved && p.parent) p.parent = name(p.parent);
     delete m.moved;
-    if (p.dock) p.dock.other = name(p.dock.other);
+    if (p.dock) { p.dock.other = name(p.dock.other); p.dock.stages = p.dock.stages.map((s) => s.map(name)); p.dock.fuelLines = p.dock.fuelLines.map(([x, y]) => [name(x), name(y)]); }
+    // Visiting engines stay off until commanded.
+    if (def(p).engine && def(p).engine!.fuel !== 'solid') p.on = false;
     p.id = name(p.id); p.pos = add(p.pos, shift);
   }
   A.dock = { other: name(pb), name: b.name, id: b.id, kind, ...saved };
@@ -216,13 +220,21 @@ export function dock(sim: Sim, a: Vessel, pa: string, b: Vessel, pb: string): vo
 }
 
 export function undock(sim: Sim, v: Vessel, port: string): Vessel {
-  const p = topo(v).byId.get(port)!, d = p.dock!, u = sim.u, hostId = v.id, hostName = v.name, group = subtree(v, d.other), inGroup = new Set(group), rest = v.parts.filter((x) => !inGroup.has(x));
+  const p = topo(v).byId.get(port)!, d = p.dock!, u = sim.u, hostId = v.id, hostName = v.name, group = subtree(v, p.parent === d.other ? p.id : d.other), inGroup = new Set(group), rest = v.parts.filter((x) => !inGroup.has(x));
+  // In a chain, the outer record that joins this cluster to the rest must afterwards describe the part that stays.
+  const outer = p.parent === d.other ? v.parts.find((x) => x.dock && x !== p && subtree(v, x.dock.other).some((y) => y.id === d.other)) : undefined;
   delete p.dock;
   const other = topo(v).byId.get(d.other)!;
   p.cool = other.cool = sim.u.ut + 90;
   const [n] = regroup(sim, v, [rest, group], 0.4);
   // Each half gets back the id and name it had before docking, whichever object holds it.
-  const visitor = n.parts.some((x) => x.id === d.other) ? n : v, host = visitor === n ? v : n;
+  let visitor = n.parts.some((x) => x.id === d.other) ? n : v, host = visitor === n ? v : n;
+  if (outer?.dock) {
+    // The recorded host leaves while the visitor stays with the larger assembly: swap the two records.
+    const stay = { name: d.name, id: d.id, stages: d.stages, fuelLines: d.fuelLines };
+    Object.assign(d, { name: outer.dock.name, id: outer.dock.id, stages: outer.dock.stages, fuelLines: outer.dock.fuelLines }); Object.assign(outer.dock, stay);
+    [visitor, host] = [host, visitor];
+  }
   sim.touch(v); sim.touch(n);
   host.id = hostId; host.name = hostName; visitor.id = d.id; visitor.name = d.name;
   for (const x of [host, visitor]) for (const q of x.parts) for (const c of q.crew) if (u.crew[c]) u.crew[c].vessel = x.id;
@@ -231,7 +243,7 @@ export function undock(sim: Sim, v: Vessel, port: string): Vessel {
   // Part ids that were prefixed to stay unique go back to their own names.
   const own = (id: string): string => (id.startsWith(d.id + ':') ? id.slice(d.id.length + 1) : id);
   if (new Set(visitor.parts.map((x) => own(x.id))).size === visitor.parts.length) {
-    for (const x of visitor.parts) { x.id = own(x.id); if (x.parent) x.parent = own(x.parent); if (x.dock) x.dock.other = own(x.dock.other); }
+    for (const x of visitor.parts) { x.id = own(x.id); if (x.parent) x.parent = own(x.parent); if (x.dock) { x.dock.other = own(x.dock.other); x.dock.stages = x.dock.stages.map((l) => l.map(own)); x.dock.fuelLines = x.dock.fuelLines.map(([f, t]) => [own(f), own(t)]); } }
     visitor.stages = visitor.stages.map((l) => l.map(own)); visitor.fuelLines = visitor.fuelLines.map(([x, y]) => [own(x), own(y)]);
   }
   visitor.rev++; host.rev++; host.att = visitor.att = null; host.settled = visitor.settled = true;

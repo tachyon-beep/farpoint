@@ -220,7 +220,7 @@ export const REFERENCE: Record<string, { assist: Assist; fly: Solve }> = {
         // A flyby can throw the probe out again: recapture at the next periapsis.
         const o = p.my('get_status').orbit;
         if (o.eccentricity >= 1) p.node('plan_maneuver', { kind: 'set_apoapsis', at: o.eta_periapsis > 60 ? 'periapsis' : 'now', value: 120000000 });
-        p.node('plan_transfer', { target: m, periapsis: 80000 }); p.arrive(m); p.report(); p.arrive('goliath'); } catch (e) { p.my('remove_nodes'); if (m === 'boulder') throw e; }
+        p.node('plan_transfer', { target: m, periapsis: 80000 }); p.arrive(m); p.trim(m, 80000, 600); p.report(); p.arrive('goliath'); } catch (e) { p.my('remove_nodes'); if (m === 'boulder') throw e; }
     }
   } },
 };

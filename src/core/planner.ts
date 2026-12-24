@@ -159,7 +159,7 @@ export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: 
   if (to.parent === from.id) {
     // Child of the current primary: Lambert grid over departure and flight time.
     const mu = from.mu, e = to.orbit!, r1 = o.sma, hoh = Math.PI * Math.sqrt(((r1 + e.sma) / 2) ** 3 / mu), tp = TAU * Math.sqrt(e.sma ** 3 / mu);
-    const span = Math.min(opts.maxWait ?? Infinity, Math.max(o.period * 1.1, 1 / Math.abs(1 / o.period - 1 / tp) * 1.1, e.inc > 0.02 ? tp * 0.55 : 0));
+    const span = Math.min(opts.maxWait ?? Infinity, Math.max(o.period * 1.1, 1 / Math.abs(1 / o.period - 1 / tp) * 1.1, e.inc > 0.02 ? tp * 0.55 : 0), 300 * o.period);
     let best: { t: number; f: number; c: number; dv: V3; r: V3; v: V3; cap: number } | null = null;
     const test = (t: number, f: number): void => {
       if (t < t0) return;
@@ -167,10 +167,11 @@ export function planTransfer(u: Universe, v: Vessel, target: string, periapsis: 
       if (!l) return;
       const dv = sub(l.v1, a.v), vi = len(sub(l.v2, m.v)), rp = to.radius + periapsis, cap = Math.sqrt(vi * vi + (2 * to.mu) / rp) - Math.sqrt(to.mu / rp), k = len(dv) + 0.6 * cap + (t - t0) * 1e-5;
       if (best && k >= best.c) return;
-      if (dot(a.r, l.v1) < -0.02 * len(a.r) * len(l.v1) && orbitInfo(mu, a.r, l.v1).pe < floor) return;
+      // Missing the encounter must not end in the primary.
+      if (orbitInfo(mu, a.r, l.v1).pe < Math.min(floor, o.pe * 0.99)) return;
       best = { t, f, c: k, dv, r: a.r, v: a.v, cap };
     };
-    const step = o.period / 60;
+    const step = Math.max(o.period / 60, span / 6000);
     for (let t = t0; t < t0 + span; t += step) for (const k of [0.62, 0.72, 0.82, 0.9, 0.96, 1.0, 1.05, 1.15]) test(t, hoh * k);
     if (!best) return 'No transfer found in the search window; try a later start (after).';
     for (let s = 1, i = 0; i < 7; i++, s *= 0.5) { const { t, f } = best as { t: number; f: number }; for (const a of [-0.6, 0, 0.6]) for (const q of [-0.05, 0, 0.05]) test(t + a * s * step, f + q * s * hoh); }
@@ -250,8 +251,8 @@ export function planManeuver(u: Universe, v: Vessel, c: Conic, kind: Maneuver, a
   let dt: number | null = 30;
   if (at === 'apoapsis') { if (!Number.isFinite(o.tAp)) return 'This trajectory has no apoapsis; burn at periapsis.'; dt = o.tAp; }
   else if (at === 'periapsis') dt = o.tPe;
-  else if (at.startsWith('altitude:')) { const r = R + Number(at.slice(9)); dt = [timeToRadius(o, r, true), timeToRadius(o, r, false)].filter((x) => x !== null).sort((a, z) => a! - z!)[0] ?? null; }
-  else if (at.startsWith('ut:')) dt = Number(at.slice(3)) - c.t;
+  else if (at.startsWith('altitude:')) { const r = R + Number(at.slice(9)); if (!Number.isFinite(r)) return `'${at}' is not a number.`; dt = [timeToRadius(o, r, true), timeToRadius(o, r, false)].filter((x) => x !== null).sort((a, z) => a! - z!)[0] ?? null; }
+  else if (at.startsWith('ut:')) { dt = Number(at.slice(3)) - c.t; if (!(dt > 0 && dt < 3e9)) return `'${at}' is not a usable future time; now is ${c.t.toFixed(1)}.`; }
   else if (at !== 'now' && at !== 'node') return `Unknown burn point '${at}'. Use apoapsis, periapsis, now, altitude:<m> or ut:<s>.`;
   if (kind === 'set_inclination' || kind === 'match_plane') {
     let n: V3;

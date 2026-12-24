@@ -91,9 +91,10 @@ export function tick(u: Universe, v: Vessel, dt: number): TickResult {
   const lat = au.wheel + au.gimbal[0] + au.fin[0] + au.rcs[0], lat1 = au.wheel + au.gimbal[1] + au.fin[1] + au.rcs[1], roll = au.wheel + au.gimbal[2] + au.fin[2] + au.rcs[2];
   const dirI = v.dead ? null : targetDir(u, v);
   let ctl: V3 = [0, 0, 0], err = 0;
-  if (dirI && lat > 0) {
+  if (dirI) {
     const d = qrot(inv, dirI), s = Math.hypot(d[0], d[1]);
     err = Math.atan2(s, d[2]);
+    if (lat > 0) {
     const ax: V3 = s > 1e-9 ? [-d[1] / s, d[0] / s, 0] : [1, 0, 0];
     const aMax = Math.min(lat / mp.I[0], lat1 / mp.I[1]);
     const rate = Math.min(1.5 * err, 0.75 * Math.sqrt(2 * aMax * err), 0.7), tc = Math.max(0.15, 3 * dt);
@@ -104,6 +105,7 @@ export function tick(u: Universe, v: Vessel, dt: number): TickResult {
     const wheel = Math.min(extra, au.wheel * 1.5);
     if (wheel > 0) draw(v, 'ec', (wheel / 1000) * 0.04 * dt);
     if (extra > wheel && v.rcs) draw(v, 'mono', ((extra - wheel) / Math.max(0.5, t.maxR) / (240 * G0)) * dt);
+    }
   }
   v.settled = !dirI || (err < 0.009 && len(v.w) < 0.02);
   // RCS translation.

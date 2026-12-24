@@ -3,7 +3,7 @@ import { air, latLon, surfaceHeight, toFixed } from './bodies.ts';
 import { compile } from './expr.ts';
 import { kepler, orbitInfo, timeToRadius } from './orbit.ts';
 import type { Autopilot, Node, Universe, Vessel } from './types.ts';
-import { analyse, burns, def, dropped, massProps, topo } from './vessel.ts';
+import { analyse, burns, def, dropped, massProps, netThrust, topo } from './vessel.ts';
 import { agl, airspeed, altitude, axes, bodyOf, noseOf, orbitFrame, orbitOf, portPose, portSide, relTarget, stopAgl, targetDir, VARS } from './telemetry.ts';
 import type { Sim } from './sim.ts';
 import { fireStage, separate } from './structure.ts';
@@ -52,7 +52,12 @@ function autoStage(sim: Sim, v: Vessel): void {
 
 export function act(sim: Sim, v: Vessel, a: string): void {
   const [k, arg] = a.split(/:(.*)/s), part = (): (typeof v.parts)[number] | undefined => v.parts.find((p) => p.id === arg);
-  const each = (f: (p: (typeof v.parts)[number]) => void): void => { v.parts.forEach(f); v.rev++; };
+  const each = (f: (p: (typeof v.parts)[number]) => void): void => {
+    const low = topo(v).bottomZ;
+    v.parts.forEach(f); v.rev++;
+    // Legs moved on the ground raise or lower the vessel.
+    if (v.ground && !v.ground.tipped) { v.ground.rad += low - topo(v).bottomZ; sim.pin(v); }
+  };
   switch (k) {
     case 'stage': fireStage(sim, v); break;
     case 'cutoff': v.throttle = 0; break;
@@ -127,7 +132,7 @@ function runBurn(sim: Sim, v: Vessel, ap: Autopilot): number {
   if (left < 0.04 || (d.lit && dot(rem, v.att?.vec ?? dir) <= 0)) { v.throttle = 0; return 1; }
   if (left > fine && v.att?.vec && dot(dir, v.att.vec) < 0.99999) v.att = { mode: 'hold', vec: dir };
   if (dot(nose, dir) < (d.lit ? 0.94 : 0.9986) && left > fine) { v.throttle = 0; if (u.ut - d.start > 900) { ap.note = 'could not point at the burn direction (no control authority?)'; return -1; } return 0; }
-  const max = burns(v, 1, air(bodyOf(u, v), altitude(u, v)).p / 101325).reduce((s, b) => s + b.thrust, 0);
+  const max = netThrust(burns(v, 1, air(bodyOf(u, v), altitude(u, v)).p / 101325));
   if (max <= 0) {
     v.throttle = 1;
     if (ap.autoStage) autoStage(sim, v);
@@ -173,6 +178,7 @@ function runAutopilot(sim: Sim, v: Vessel): void {
     case 'ascent': return ascent(sim, v, ap);
     case 'land': return land(sim, v, ap);
     case 'match': {
+      if (!relTarget(u, v)) return finish(sim, v, 'The target is gone.', false);
       if (ap.phase === 'start') { const t = relTarget(u, v)!; aimBurn(sim, v, ap, t.v, u.ut); ap.phase = 'burn'; }
       const s = runBurn(sim, v, ap);
       if (s) finish(sim, v, s > 0 ? `Relative speed ${len(relTarget(u, v)!.v).toFixed(2)} m/s at ${len(relTarget(u, v)!.r).toFixed(0)} m.` : ap.note!, s > 0);
@@ -201,7 +207,7 @@ function ascent(sim: Sim, v: Vessel, ap: Autopilot): void {
     // Hold the nose up if the vessel is falling back before reaching the target.
     if (dot(v.v, up) < 0 && alt < d.apo * 0.9 && o.pe < b.radius) pitch = Math.max(pitch, 25);
     if (v.att?.mode === 'pitch_heading') { v.att.pitch = pitch; v.att.heading = heading; } else setAttitude(v, 'pitch_heading', { pitch, heading });
-    const maxA = burns(v, 1, air(b, alt).p / 101325).reduce((x, k) => x + k.thrust, 0) / massProps(v).m;
+    const maxA = netThrust(burns(v, 1, air(b, alt).p / 101325)) / massProps(v).m;
     let thr = top && alt < top * 0.5 && maxA > 0 ? clamp((2.1 * g) / maxA, 0.2, 1) : 1;
     const gap = b.radius + d.apo - o.ap;
     thr = Math.min(thr, clamp(gap / 4000, 0.05, 1));
@@ -251,7 +257,7 @@ function land(sim: Sim, v: Vessel, ap: Autopilot): void {
         for (let i = 0; i < 720; i++) {
           const dt = 60 + (i / 360) * o.period, s = kepler(b.mu, v.r, v.v, dt), hit = impact(u, v, add(s.v, burn(s.r, s.v)), s.r, u.ut + dt);
           if (!hit) continue;
-          const lead = top ? 0 : len(s.v) ** 2 / (2 * Math.max(1, burns(v, 1, 0).reduce((x, k) => x + k.thrust, 0) / massProps(v).m)) / b.radius * (180 / Math.PI) * 0.5;
+          const lead = top ? 0 : len(s.v) ** 2 / (2 * Math.max(1, netThrust(burns(v, 1, 0)) / massProps(v).m)) / b.radius * (180 / Math.PI) * 0.5;
           const dl = Math.abs(((hit.lon - lead - d.lon + 540) % 360) - 180) * Math.cos((d.lat * Math.PI) / 180), e = Math.hypot(dl, hit.lat - d.lat);
           if (e < best) { best = e; when = dt; }
         }
@@ -266,7 +272,7 @@ function land(sim: Sim, v: Vessel, ap: Autopilot): void {
     if (!s) return;
     ap.phase = 'coast';
   }
-  const power = burns(v, 1, air(b, alt).p / 101325).reduce((x, k) => x + k.thrust, 0) / massProps(v).m, g = b.mu / dot(v.r, v.r);
+  const power = netThrust(burns(v, 1, air(b, alt).p / 101325)) / massProps(v).m, g = b.mu / dot(v.r, v.r);
   if (top) {
     if (alt < top) for (const c of topo(v).chutes) if (c.dep === 0 && !c.used) { c.used = true; v.rev++; }
     if (alt < 6000) for (const p of v.parts) if (def(p).leg && !p.dep) { p.dep = 1; v.rev++; }
@@ -300,7 +306,7 @@ function land(sim: Sim, v: Vessel, ap: Autopilot): void {
 
 function rendezvous(sim: Sim, v: Vessel, ap: Autopilot): void {
   const u = sim.u, d = ap.data, t = relTarget(u, v), o = u.vessels.find((x) => x.id === v.target?.id);
-  if (!t || !o || o.body !== v.body) return finish(sim, v, 'Target is not in the same sphere of influence.', false);
+  if (!t || !o || o.body !== v.body || o.ground) return finish(sim, v, 'Target is not in flight in the same sphere of influence.', false);
   const gap = len(t.r), rel = len(t.v);
   if (ap.phase === 'plan') {
     if (gap < 3000) { ap.phase = 'match'; return; }
@@ -353,9 +359,10 @@ function docking(sim: Sim, v: Vessel, ap: Autopilot): void {
 
 /** Runs program and autopilot logic for the current instant. */
 export function guide(sim: Sim, v: Vessel): void {
-  if (v.dead || v.kind === 'debris') { v.throttle = 0; return; }
+  if (v.dead || v.kind === 'debris') { v.throttle = 0; v.push = null; return; }
   if (v.prog && !v.prog.done) runProgram(sim, v);
   if (v.ap && sim.u.vessels.includes(v)) runAutopilot(sim, v);
+  if (v.ground) v.push = null;
 }
 
 /** Longest coast step that keeps this vessel's guidance responsive. */

@@ -118,8 +118,10 @@ export function orbitInfo(mu: number, r: V3, v: V3, t = 0): OrbitInfo {
   const rm = len(r), h = cross(r, v), hm = len(h);
   const ev = sub(scale(cross(v, h), 1 / mu), scale(r, 1 / rm));
   let ecc = len(ev);
-  if (Math.abs(ecc - 1) < 1e-9) ecc = 1 + 1e-9;
-  const p = (hm * hm) / mu, sma = p / (1 - ecc * ecc), inc = Math.acos(clamp(h[2] / (hm || 1), -1, 1));
+  // Energy, not eccentricity, decides whether a nearly radial path is bound.
+  const p = (hm * hm) / mu, inv = 2 / rm - dot(v, v) / mu;
+  if (Math.abs(ecc - 1) < 1e-9 || ecc < 1 !== inv > 0) ecc = inv > 0 ? 1 - 1e-9 : 1 + 1e-9;
+  const sma = Math.abs(inv) * rm > 1e-12 ? 1 / inv : p / (1 - ecc * ecc), inc = Math.acos(clamp(h[2] / (hm || 1), -1, 1));
   const node: V3 = [-h[1], h[0], 0], equatorial = Math.hypot(h[0], h[1]) < 1e-9 * hm, circular = ecc < 1e-9;
   const nodeDir: V3 = equatorial ? [1, 0, 0] : norm(node);
   const lan = equatorial ? 0 : mod(Math.atan2(node[1], node[0]), TAU);

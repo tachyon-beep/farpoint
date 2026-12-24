@@ -1,0 +1,42 @@
+# mission-evaluation Specification
+
+## Purpose
+
+Defines missions and how performance on them is judged.
+
+## Requirements
+
+### Requirement: Mission library
+The simulator SHALL provide missions from suborbital flight to interplanetary landing with briefs, constraints and scored objectives.
+
+#### Scenario: Brief
+- **WHEN** a mission starts
+- **THEN** goal, objectives, points and limits are returned
+
+### Requirement: Scoring
+Scores SHALL combine objectives, safety and efficiency and report usage counts.
+
+#### Scenario: Finish
+- **WHEN** a mission is finished
+- **THEN** a JSON report gives objective results, score, cost, propellant, mission time, tool calls and errors
+
+### Requirement: Replay
+Every session SHALL be logged and re-executable to the same state hash.
+
+#### Scenario: Replay log
+- **WHEN** a log is replayed
+- **THEN** the final hash matches
+
+### Requirement: Reference solutions
+Core missions SHALL have scripted solutions that use only public tools.
+
+#### Scenario: Solvable
+- **WHEN** reference solutions run
+- **THEN** each reaches full objectives
+
+### Requirement: Agent runner
+The project SHALL provide a runner that plays missions with one model or a team through MCP.
+
+#### Scenario: Unavailable model
+- **WHEN** the model endpoint fails
+- **THEN** the run ends with a recorded error and partial score

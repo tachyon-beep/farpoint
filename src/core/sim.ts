@@ -72,14 +72,14 @@ export class Sim {
     const s = new Sim(u), c = u.vessels[0], top = bodyOf(u, c).atm?.height ?? 0;
     c.nodes = []; c.ap = null; c.prog = null; c.throttle = 0; c.push = null; c.target = null; c.stats.maxG = 0; c.stats.maxQ = 0;
     c.att = { mode: 'surface_retrograde' }; c.settled = false;
-    if (dropStages) for (;;) { const p = c.parts.find((x) => def(x).decouple && def(x).decouple !== 'self'); if (!p) break; separate(s, c, p); }
+    if (dropStages) for (let n = -1; n !== c.parts.length;) { n = c.parts.length; const p = c.parts.find((x) => x.parent && def(x).decouple && def(x).decouple !== 'self'); if (p) separate(s, c, p); }
     for (const p of c.parts) if (def(p).chute) p.used = true;
-    let hottest = 0;
+    let hottest = 0, passes = 0;
     const end = u.ut + limit, live = (): boolean => u.vessels.includes(c) && c.kind === 'craft';
     s.watch = () => { if (live()) for (const p of c.parts) hottest = Math.max(hottest, p.temp / def(p).maxTemp); };
-    while (live() && !c.ground && u.ut < end && !(altitude(u, c) > top && orbitOf(u, c).pe > bodyOf(u, c).radius + top)) s.advance(end - u.ut);
+    while (live() && !c.ground && u.ut < end && passes < 4 && !(altitude(u, c) > top && orbitOf(u, c).pe > bodyOf(u, c).radius + top)) { const r = s.advance(end - u.ut); if (r.events.some((e) => e.type === 'atmosphere')) passes++; }
     const w = c.ground ? s.where(c) : null, last = [...u.events].reverse().find((e) => /landed|splashdown|vessel_lost|part_destroyed/.test(e.type));
-    return { ended: c.ground ? (c.ground.splash ? 'splashed down' : c.ground.tipped ? 'landed, tipped over' : 'landed') : !live() ? 'destroyed' : u.ut >= end ? 'still flying at the time limit' : 'left the atmosphere again', ut: u.ut, ...(w ?? {}), touchdown: last?.msg, maxG: c.stats.maxG, maxQ: c.stats.maxQ, hottest, ablator: total(c, 'ablator') };
+    return { ended: c.ground ? (c.ground.splash ? 'splashed down' : c.ground.tipped ? 'landed, tipped over' : 'landed') : !live() ? 'destroyed' : passes >= 4 ? 'still in orbit after repeated passes through the upper atmosphere; lower the periapsis' : u.ut >= end ? 'still flying at the time limit' : 'left the atmosphere again', ut: u.ut, ...(w ?? {}), touchdown: last?.msg, maxG: c.stats.maxG, maxQ: c.stats.maxQ, hottest, ablator: total(c, 'ablator') };
   }
 
   launch(craft: Craft, name: string, crew: string[], cost: number): Vessel {
@@ -126,10 +126,14 @@ export class Sim {
       const d = targetDir(u, v);
       if (!d) return false;
       if (angleBetween(noseOf(v), d) < 0.009) { v.settled = true; return false; }
-      return v.parts.some((p) => def(p).torque || (def(p).rcs && v.rcs));
+      const wheels = total(v, 'ec') > 0.01, jets = v.rcs && total(v, 'mono') > 0;
+      return v.parts.some((p) => (def(p).torque && wheels) || (def(p).rcs && jets));
     }
     return false;
   }
+
+  /** Contact while descending, or when a climbing vessel has run into rising ground. */
+  private touching(v: Vessel): boolean { const h = agl(this.u, v); return h <= 0 && (dot(v.v, v.r) < 0 || h < -1.5); }
 
   private step(v: Vessel, dt: number): void {
     const u = this.u, b = bodyOf(u, v);
@@ -245,7 +249,7 @@ export class Sim {
             const b = bodyOf(u, v);
             if (!v.ground && len(v.r) > b.soi) this.boundary(v);
             const alt = len(v.r) - b.radius;
-            if (!v.ground && alt < b.relief + 3000 && (b.surface ? agl(u, v) <= 0 : alt < 0) && dot(v.v, v.r) < 0) { if (b.surface) contact(this, v); else destroy(this, v, v.parts.map((p) => p.id), `crushed inside ${b.name}`); }
+            if (!v.ground && alt < b.relief + 3000 && (b.surface ? this.touching(v) : alt < 0)) { if (b.surface) contact(this, v); else destroy(this, v, v.parts.map((p) => p.id), `crushed inside ${b.name}`); }
           } else this.settleRail(v);
         }
         this.pairs();
@@ -254,9 +258,13 @@ export class Sim {
         let h = Math.min(end - u.ut, 86400);
         for (const v of u.vessels) {
           h = Math.min(h, coastLimit(u, v));
-          if (!v.ground) h = Math.min(h, this.rail(v).ev.t - u.ut);
-          if (v.drive) h = Math.min(h, 60);
-          if (v.ground && v.parts.some((p) => p.on && (def(p).drill || def(p).refine))) h = Math.min(h, 10);
+          if (!v.ground) {
+            h = Math.min(h, this.rail(v).ev.t - u.ut);
+            // Visit every apsis, and sample one-way or slow arcs, so results do not depend on how the caller splits the time.
+            if (v.kind === 'craft') { const o = orbitOf(u, v); for (const t of [o.tPe, o.tAp]) if (t > 1) h = Math.min(h, t); if (!(o.period < 43000)) h = Math.min(h, Math.max(1, (0.05 * len(v.r)) / len(v.v))); }
+          }
+          if (v.drive) h = Math.min(h, 10);
+          if (v.parts.some((p) => p.on && ((def(p).drill && v.ground) || (def(p).refine && total(v, 'ore') > 0)))) h = Math.min(h, 10);
           if (v.nodes.length && v.nodes[0].ut + 60.5 > u.ut) h = Math.min(h, v.nodes[0].ut + 60.5 - u.ut);
         }
         if (cond && focus) h = Math.min(h, focus.ground ? 60 : Math.max(0.05, (0.01 * len(focus.r)) / Math.max(1, len(focus.v))));
@@ -320,7 +328,7 @@ export class Sim {
       const a = l[i], b = l[j];
       if (a.body !== b.body || (a.ground && b.ground) || a.kind === 'debris' || b.kind === 'debris') continue;
       const d = sub(b.r, a.r), g = len(d);
-      if (g < 5000) { const s = len(sub(b.v, a.v)); if (s > 0.01) h = Math.min(h, Math.max(0.05, (0.2 * Math.max(0.5, g - 5)) / s)); }
+      if (g < 50000) { const s = len(sub(b.v, a.v)); if (s > 0.01) h = Math.min(h, Math.max(0.05, (0.2 * Math.max(0.5, g - 5)) / s)); }
     }
     return h;
   }
