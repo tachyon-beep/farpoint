@@ -180,3 +180,11 @@ test('predict_landing can fly the uploaded program, and rehearsed tables stay re
   assert.match(ok(s, 'predict_landing', {}).result, /stays in space/); assert.match(ok(s, 'predict_landing', { with_program: true }).result, /destroyed|landed/);
   const r = ok(s, 'simulate', { steps: [{ tool: 'advance', args: { seconds: 400, samples: 60, stop_on: 'none' } }] }).steps[0].result; assert.equal(typeof r, 'object'); assert.ok(r.samples.length > 10 && r.samples.length < 35);
 });
+
+test('a burn costs one ignition however often the caller looks', () => {
+  for (const step of [60, 20, 10, 5]) {
+    const s = real(1, { engines: true }); ok(s, 'launch', { design: 'Pathfinder', crew: ['Ada'] }); ok(s, 'stage'); ok(s, 'set_controls', { throttle: 1, attitude: 'pitch_heading', pitch: 88, heading: 90 });
+    for (let t = 0; t < 60; t += step) ok(s, 'advance', { seconds: step, stop_on: 'none' });
+    assert.equal(s.sim.find('v1')!.parts.find((p) => p.id === 'eng1')!.starts, 1, `step ${step}`);
+  }
+});

@@ -342,7 +342,8 @@ export class Sim {
   private settleRail(v: Vessel, final = false): void {
     const u = this.u;
     if (!u.vessels.includes(v)) return;
-    if (v.strict) for (const e of topo(v).engines) if (e.lit) e.lit = false;
+    // Closing an advance call is not an engine shutdown.
+    if (!final && v.strict) for (const e of topo(v).engines) if (e.lit) e.lit = false;
     if (v.ground) { this.pin(v); return; }
     const had = this.rails.has(v.id);
     if (!had && final) return;
