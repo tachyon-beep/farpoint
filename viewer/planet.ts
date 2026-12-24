@@ -3,24 +3,35 @@ import { type V3, clamp, cross, dot, len, norm, scale, sub, TAU } from '../src/c
 import { type Body, rotAngle, terrain, toFixed, toInertial } from '../src/core/bodies.ts';
 
 type RGB = [number, number, number];
-const hex = (h: string): RGB => { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
+const hex = (h: string): RGB => {
+  const n = parseInt(h.slice(1), 16);
+  return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+};
 const lerp3 = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 const mul = (a: RGB, k: number): RGB => [Math.min(1, a[0] * k), Math.min(1, a[1] * k), Math.min(1, a[2] * k)];
-const step = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const ICE: RGB = [0.88, 0.91, 0.94], SAND: RGB = [0.72, 0.65, 0.47];
+const step = (a: number, b: number, x: number): number => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const ICE: RGB = [0.88, 0.91, 0.94],
+  SAND: RGB = [0.72, 0.65, 0.47];
 
 /** Surface colour (sRGB, 0-1) at a body-fixed unit direction with terrain height h. Follows the biome bands of the simulator. */
 export function surfaceColor(b: Body, d: V3, h: number): RGB {
-  const hue = hex(b.hue), lat = Math.abs(d[2]);
+  const hue = hex(b.hue),
+    lat = Math.abs(d[2]);
   if (!b.surface) {
     if (b.kind === 'star') return [1, 0.93, 0.78];
-    const y = d[2] + 0.012 * Math.sin(Math.atan2(d[1], d[0]) * 7 + d[2] * 30), k = 0.5 + 0.28 * Math.sin(y * 21) + 0.16 * Math.sin(y * 47 + 1.3) + 0.06 * Math.sin(y * 113);
+    const y = d[2] + 0.012 * Math.sin(Math.atan2(d[1], d[0]) * 7 + d[2] * 30),
+      k = 0.5 + 0.28 * Math.sin(y * 21) + 0.16 * Math.sin(y * 47 + 1.3) + 0.06 * Math.sin(y * 113);
     return lerp3(mul(hue, 0.6), lerp3(hue, [0.93, 0.9, 0.72], 0.55), clamp(k, 0, 1));
   }
-  const x = h / b.relief, polar = step(0.9, 0.95, lat);
+  const x = h / b.relief,
+    polar = step(0.9, 0.95, lat);
   let c: RGB;
   if (b.ocean && h <= 0) {
-    const deep: RGB = b.atm?.oxygen ? [0.045, 0.14, 0.27] : mul(hue, 0.38), shallow: RGB = b.atm?.oxygen ? [0.11, 0.33, 0.42] : mul(hue, 0.7);
+    const deep: RGB = b.atm?.oxygen ? [0.045, 0.14, 0.27] : mul(hue, 0.38),
+      shallow: RGB = b.atm?.oxygen ? [0.11, 0.33, 0.42] : mul(hue, 0.7);
     c = lerp3(shallow, deep, step(0, 0.22, -x));
   } else if (b.atm?.oxygen) {
     const low = lerp3([0.42, 0.46, 0.22], [0.2, 0.36, 0.16], step(0.12, 0.4, lat));
@@ -37,43 +48,74 @@ export function surfaceColor(b: Body, d: V3, h: number): RGB {
 
 // ---- Globe -----------------------------------------------------------------------
 
-const TW = 2048, TH = 1024;
+const TW = 2048,
+  TH = 1024;
 /** Unit sphere with poles on Z and longitude 0 at the middle of the texture. */
 function globeGeometry(nu: number, nv: number): THREE.BufferGeometry {
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
-    const la = (j / nv - 0.5) * Math.PI, lo = (i / nu - 0.5) * TAU;
-    pos.push(Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)); uv.push(i / nu, j / nv);
-    if (i < nu && j < nv) { const a = j * (nu + 1) + i, b = a + nu + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
-  }
+  const pos: number[] = [],
+    uv: number[] = [],
+    idx: number[] = [];
+  for (let j = 0; j <= nv; j++)
+    for (let i = 0; i <= nu; i++) {
+      const la = (j / nv - 0.5) * Math.PI,
+        lo = (i / nu - 0.5) * TAU;
+      pos.push(Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la));
+      uv.push(i / nu, j / nv);
+      if (i < nu && j < nv) {
+        const a = j * (nu + 1) + i,
+          b = a + nu + 1;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
   return g;
 }
 let globeGeo: THREE.BufferGeometry | null = null;
 
 /** Colour and slope maps of one body, computed a few rows at a time so the page stays responsive. */
 class Bake {
-  readonly color: THREE.DataTexture; readonly slope: THREE.DataTexture;
+  readonly color: THREE.DataTexture;
+  readonly slope: THREE.DataTexture;
   private readonly h = new Float32Array(TW * TH);
-  private readonly c = new Uint8Array(TW * TH * 4); private readonly s = new Uint8Array(TW * TH * 4);
+  private readonly c = new Uint8Array(TW * TH * 4);
+  private readonly s = new Uint8Array(TW * TH * 4);
   private row = 0;
   private readonly b: Body;
   done = false;
   constructor(b: Body) {
     this.b = b;
-    this.color = new THREE.DataTexture(this.c, TW, TH); this.slope = new THREE.DataTexture(this.s, TW, TH);
-    for (const t of [this.color, this.slope]) { t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; }
+    this.color = new THREE.DataTexture(this.c, TW, TH);
+    this.slope = new THREE.DataTexture(this.s, TW, TH);
+    for (const t of [this.color, this.slope]) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.magFilter = THREE.LinearFilter;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.generateMipmaps = true;
+      t.anisotropy = 8;
+    }
     this.color.colorSpace = THREE.SRGBColorSpace;
   }
   work(until: number): boolean {
     const { b, h, c, s } = this;
     while (this.row < TH) {
-      const j = this.row++, la = ((j + 0.5) / TH - 0.5) * Math.PI, cl = Math.cos(la), sl = Math.sin(la);
+      const j = this.row++,
+        la = ((j + 0.5) / TH - 0.5) * Math.PI,
+        cl = Math.cos(la),
+        sl = Math.sin(la);
       for (let i = 0; i < TW; i++) {
-        const lo = ((i + 0.5) / TW - 0.5) * TAU, d: V3 = [cl * Math.cos(lo), cl * Math.sin(lo), sl], a = terrain(b, d), rgb = surfaceColor(b, d, a), k = (j * TW + i) * 4;
+        const lo = ((i + 0.5) / TW - 0.5) * TAU,
+          d: V3 = [cl * Math.cos(lo), cl * Math.sin(lo), sl],
+          a = terrain(b, d),
+          rgb = surfaceColor(b, d, a),
+          k = (j * TW + i) * 4;
         h[k / 4] = b.ocean ? Math.max(0, a) : a;
-        c[k] = rgb[0] * 255; c[k + 1] = rgb[1] * 255; c[k + 2] = rgb[2] * 255; c[k + 3] = b.ocean && a <= 0 ? 255 : 0;
+        c[k] = rgb[0] * 255;
+        c[k + 1] = rgb[1] * 255;
+        c[k + 2] = rgb[2] * 255;
+        c[k + 3] = b.ocean && a <= 0 ? 255 : 0;
       }
       if (performance.now() > until) return false;
     }
@@ -81,12 +123,16 @@ class Bake {
     for (let j = 0; j < TH; j++) {
       const dx = Math.max(0.05, Math.cos(((j + 0.5) / TH - 0.5) * Math.PI)) * dy;
       for (let i = 0; i < TW; i++) {
-        const k = j * TW, e = (h[k + ((i + 1) % TW)] - h[k + ((i + TW - 1) % TW)]) / (2 * dx), n = (h[Math.min(TH - 1, j + 1) * TW + i] - h[Math.max(0, j - 1) * TW + i]) / (2 * dy);
-        s[(k + i) * 4] = clamp(128 + e * 400, 0, 255); s[(k + i) * 4 + 1] = clamp(128 + n * 400, 0, 255); s[(k + i) * 4 + 3] = 255;
+        const k = j * TW,
+          e = (h[k + ((i + 1) % TW)] - h[k + ((i + TW - 1) % TW)]) / (2 * dx),
+          n = (h[Math.min(TH - 1, j + 1) * TW + i] - h[Math.max(0, j - 1) * TW + i]) / (2 * dy);
+        s[(k + i) * 4] = clamp(128 + e * 400, 0, 255);
+        s[(k + i) * 4 + 1] = clamp(128 + n * 400, 0, 255);
+        s[(k + i) * 4 + 3] = 255;
       }
     }
     this.color.needsUpdate = this.slope.needsUpdate = true;
-    return this.done = true;
+    return (this.done = true);
   }
 }
 const bakes = new Map<string, Bake>();
@@ -96,7 +142,8 @@ export function pumpBakes(ms: number): void {
   for (const b of bakes.values()) if (!b.done && !b.work(until)) return;
 }
 
-const LOG_V = '#include <common>\n#include <logdepthbuf_pars_vertex>\n', LOG_F = '#include <common>\n#include <logdepthbuf_pars_fragment>\n';
+const LOG_V = '#include <common>\n#include <logdepthbuf_pars_vertex>\n',
+  LOG_F = '#include <common>\n#include <logdepthbuf_pars_fragment>\n';
 const GLOBE_V = `${LOG_V}
 varying vec2 vUv; varying vec3 vN; varying vec3 vE; varying vec3 vP;
 void main(){ vUv=uv; mat3 m=mat3(modelMatrix); vN=normalize(m*position); vec3 e=vec3(-position.y,position.x,0.); vE=m*e;
@@ -124,7 +171,8 @@ export function airTau(b: Body): V3 {
   if (!b.atm) return [0, 0, 0];
   const k = clamp(Math.sqrt(b.atm.p0 / 101325), 0.3, 2.2);
   if (b.atm.oxygen) return scale([0.047, 0.096, 0.27], k);
-  const c = new THREE.Color(b.hue), m = Math.max(c.r, c.g, c.b);
+  const c = new THREE.Color(b.hue),
+    m = Math.max(c.r, c.g, c.b);
   return scale([0.05 + 0.2 * (c.r / m), 0.05 + 0.2 * (c.g / m), 0.05 + 0.2 * (c.b / m)], k);
 }
 
@@ -134,33 +182,55 @@ export class Globe {
   readonly mat: THREE.ShaderMaterial;
   constructor(b: Body) {
     this.b = b;
-    const t = airTau(b), m = Math.max(...t, 1e-6);
+    const t = airTau(b),
+      m = Math.max(...t, 1e-6);
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: GLOBE_V, fragmentShader: GLOBE_F,
+      vertexShader: GLOBE_V,
+      fragmentShader: GLOBE_F,
       uniforms: {
-        uMap: { value: null }, uSlope: { value: null }, uBaked: { value: 0 }, uLit: { value: b.kind === 'star' ? 0 : 1 }, uRim: { value: b.atm ? 1 : 0 },
-        uHue: { value: new THREE.Color(b.hue) }, uSun: { value: new THREE.Vector3(1, 0, 0) }, uAir: { value: new THREE.Vector3(t[0] / m, t[1] / m, t[2] / m) },
+        uMap: { value: null },
+        uSlope: { value: null },
+        uBaked: { value: 0 },
+        uLit: { value: b.kind === 'star' ? 0 : 1 },
+        uRim: { value: b.atm ? 1 : 0 },
+        uHue: { value: new THREE.Color(b.hue) },
+        uSun: { value: new THREE.Vector3(1, 0, 0) },
+        uAir: { value: new THREE.Vector3(t[0] / m, t[1] / m, t[2] / m) },
       },
     });
-    this.mesh = new THREE.Mesh(globeGeo ??= globeGeometry(160, 80), this.mat);
+    this.mesh = new THREE.Mesh((globeGeo ??= globeGeometry(160, 80)), this.mat);
     this.mesh.frustumCulled = false;
   }
   /** Places the globe; `detail` requests its surface maps. */
   place(rel: V3, t: number, sun: V3, detail: boolean, shrink = 1): void {
-    this.mesh.position.set(...rel); this.mesh.scale.setScalar(this.b.radius * shrink); this.mesh.rotation.set(0, 0, rotAngle(this.b, t));
+    this.mesh.position.set(...rel);
+    this.mesh.scale.setScalar(this.b.radius * shrink);
+    this.mesh.rotation.set(0, 0, rotAngle(this.b, t));
     this.mat.uniforms.uSun.value.set(...sun);
     if (detail && this.b.kind !== 'star') {
       let k = bakes.get(this.b.id);
-      if (!k || k.color.userData.body !== this.b) { k = new Bake(this.b); k.color.userData.body = this.b; bakes.set(this.b.id, k); }
-      if (k.done && !this.mat.uniforms.uBaked.value) { this.mat.uniforms.uMap.value = k.color; this.mat.uniforms.uSlope.value = k.slope; this.mat.uniforms.uBaked.value = 1; }
+      if (!k || k.color.userData.body !== this.b) {
+        k = new Bake(this.b);
+        k.color.userData.body = this.b;
+        bakes.set(this.b.id, k);
+      }
+      if (k.done && !this.mat.uniforms.uBaked.value) {
+        this.mat.uniforms.uMap.value = k.color;
+        this.mat.uniforms.uSlope.value = k.slope;
+        this.mat.uniforms.uBaked.value = 1;
+      }
     }
   }
-  dispose(): void { this.mat.dispose(); }
+  dispose(): void {
+    this.mat.dispose();
+  }
 }
 
 // ---- Ground near the vessel --------------------------------------------------------
 
-const RINGS = 84, SECT = 128, TILE = 4096;
+const RINGS = 84,
+  SECT = 128,
+  TILE = 4096;
 const GROUND_V = `${LOG_V}
 attribute vec4 tint; varying vec4 vC; varying vec3 vN; varying vec3 vP; varying vec3 vF; varying vec3 vD; varying float vL; uniform vec3 uTile, uBase;
 void main(){ vD=position+uBase; vL=length(position); vC=tint; vN=mat3(modelMatrix)*normal; vF=position+uTile; vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
@@ -211,52 +281,110 @@ void main(){
 
 /** Terrain mesh centred below the vessel; ring spacing grows with distance so it reaches the horizon. */
 export class Ground {
-  readonly mesh: THREE.Mesh; readonly mat: THREE.ShaderMaterial;
-  private readonly P = new Float32Array((RINGS * SECT + 1) * 3); private readonly C = new Float32Array((RINGS * SECT + 1) * 4);
-  private anchor: V3 = [0, 0, 0]; private body: Body | null = null; private alt = 0;
+  readonly mesh: THREE.Mesh;
+  readonly mat: THREE.ShaderMaterial;
+  private readonly P = new Float32Array((RINGS * SECT + 1) * 3);
+  private readonly C = new Float32Array((RINGS * SECT + 1) * 4);
+  private anchor: V3 = [0, 0, 0];
+  private body: Body | null = null;
+  private alt = 0;
   constructor() {
-    const g = new THREE.BufferGeometry(), idx: number[] = [];
+    const g = new THREE.BufferGeometry(),
+      idx: number[] = [];
     for (let j = 0; j < SECT; j++) {
       const k = (j + 1) % SECT;
       idx.push(0, 1 + j, 1 + k);
-      for (let i = 0; i < RINGS - 1; i++) { const a = 1 + i * SECT + j, b = 1 + i * SECT + k; idx.push(a, a + SECT, b, b, a + SECT, b + SECT); }
+      for (let i = 0; i < RINGS - 1; i++) {
+        const a = 1 + i * SECT + j,
+          b = 1 + i * SECT + k;
+        idx.push(a, a + SECT, b, b, a + SECT, b + SECT);
+      }
     }
     g.setIndex(idx);
-    g.setAttribute('position', new THREE.BufferAttribute(this.P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.P.length), 3)); g.setAttribute('tint', new THREE.BufferAttribute(this.C, 4));
+    g.setAttribute('position', new THREE.BufferAttribute(this.P, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.P.length), 3));
+    g.setAttribute('tint', new THREE.BufferAttribute(this.C, 4));
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: GROUND_V, fragmentShader: GROUND_F,
-      uniforms: { uTile: { value: new THREE.Vector3() }, uBase: { value: new THREE.Vector3() }, uMap: { value: null }, uTexel: { value: 0 }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uSky: { value: new THREE.Color() }, uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uRad: { value: 0 }, uTime: { value: 0 } },
+      vertexShader: GROUND_V,
+      fragmentShader: GROUND_F,
+      uniforms: {
+        uTile: { value: new THREE.Vector3() },
+        uBase: { value: new THREE.Vector3() },
+        uMap: { value: null },
+        uTexel: { value: 0 },
+        uSun: { value: new THREE.Vector3() },
+        uSunCol: { value: new THREE.Color() },
+        uSky: { value: new THREE.Color() },
+        uA: { value: new THREE.Vector3() },
+        uB: { value: new THREE.Vector3() },
+        uRad: { value: 0 },
+        uTime: { value: 0 },
+      },
     });
-    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false;
+    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
   }
   /** `r` is the point of interest in inertial axes, `camAlt` the camera height above datum. */
   update(b: Body, r: V3, t: number, camAlt: number): void {
-    const f = toFixed(b, r, t), alt = Math.max(0, Math.min(len(r) - b.radius, camAlt));
+    const f = toFixed(b, r, t),
+      alt = Math.max(0, Math.min(len(r) - b.radius, camAlt));
     const moved = this.body === b ? len(sub(norm(f), norm(this.anchor))) * b.radius : Infinity;
-    if (moved > 6 + Math.max(0, alt - 80) * 0.12 || camAlt > this.alt * 1.3 || camAlt < this.alt * 0.7 - 20) this.build(b, norm(f), camAlt, alt);
-    this.mesh.position.set(...sub(toInertial(b, this.anchor, t), r)); this.mesh.rotation.set(0, 0, rotAngle(b, t));
+    if (moved > 6 + Math.max(0, alt - 80) * 0.12 || camAlt > this.alt * 1.3 || camAlt < this.alt * 0.7 - 20)
+      this.build(b, norm(f), camAlt, alt);
+    this.mesh.position.set(...sub(toInertial(b, this.anchor, t), r));
+    this.mesh.rotation.set(0, 0, rotAngle(b, t));
     this.mesh.visible = true;
-    const k = bakes.get(b.id), u = this.mat.uniforms, ready = !!k?.done && k.color.userData.body === b;
-    u.uBase.value.set(...this.anchor); u.uMap.value = ready ? k.color : null; u.uTexel.value = ready ? (TAU * b.radius) / TW : 0;
+    const k = bakes.get(b.id),
+      u = this.mat.uniforms,
+      ready = !!k?.done && k.color.userData.body === b;
+    u.uBase.value.set(...this.anchor);
+    u.uMap.value = ready ? k.color : null;
+    u.uTexel.value = ready ? (TAU * b.radius) / TW : 0;
   }
   private build(b: Body, c: V3, camAlt: number, alt: number): void {
-    this.body = b; this.alt = camAlt;
-    const e = norm([-c[1], c[0], 1e-12]), n = cross(c, e), P = this.P, C = this.C;
-    const reach = Math.min(Math.PI * 0.9, Math.acos(b.radius / (b.radius + camAlt)) * 1.05 + Math.acos(b.radius / (b.radius + b.relief + 50)) * 0.8) * b.radius;
-    const first = 4 + alt * 0.03, ratio = Math.pow(reach / first, 1 / (RINGS - 1)), h0 = terrain(b, c), base = scale(c, b.radius + (b.ocean ? Math.max(0, h0) : h0));
+    this.body = b;
+    this.alt = camAlt;
+    const e = norm([-c[1], c[0], 1e-12]),
+      n = cross(c, e),
+      P = this.P,
+      C = this.C;
+    const reach =
+      Math.min(Math.PI * 0.9, Math.acos(b.radius / (b.radius + camAlt)) * 1.05 + Math.acos(b.radius / (b.radius + b.relief + 50)) * 0.8) *
+      b.radius;
+    const first = 4 + alt * 0.03,
+      ratio = Math.pow(reach / first, 1 / (RINGS - 1)),
+      h0 = terrain(b, c),
+      base = scale(c, b.radius + (b.ocean ? Math.max(0, h0) : h0));
     this.anchor = base;
     const put = (k: number, d: V3): void => {
-      const h = terrain(b, d), rgb = surfaceColor(b, d, h), R = b.radius + (b.ocean ? Math.max(0, h) : h);
-      P[k * 3] = d[0] * R - base[0]; P[k * 3 + 1] = d[1] * R - base[1]; P[k * 3 + 2] = d[2] * R - base[2];
-      const l = lin(rgb); C[k * 4] = l[0]; C[k * 4 + 1] = l[1]; C[k * 4 + 2] = l[2]; C[k * 4 + 3] = b.ocean && h <= 0 ? 1 : 0;
+      const h = terrain(b, d),
+        rgb = surfaceColor(b, d, h),
+        R = b.radius + (b.ocean ? Math.max(0, h) : h);
+      P[k * 3] = d[0] * R - base[0];
+      P[k * 3 + 1] = d[1] * R - base[1];
+      P[k * 3 + 2] = d[2] * R - base[2];
+      const l = lin(rgb);
+      C[k * 4] = l[0];
+      C[k * 4 + 1] = l[1];
+      C[k * 4 + 2] = l[2];
+      C[k * 4 + 3] = b.ocean && h <= 0 ? 1 : 0;
     };
     put(0, c);
     for (let i = 0; i < RINGS; i++) {
-      const a = (first * ratio ** i) / b.radius, ca = Math.cos(a), sa = Math.sin(a);
-      for (let j = 0; j < SECT; j++) { const w = (j / SECT) * TAU, x = Math.cos(w) * sa, y = Math.sin(w) * sa; put(1 + i * SECT + j, norm([c[0] * ca + e[0] * x + n[0] * y, c[1] * ca + e[1] * x + n[1] * y, c[2] * ca + e[2] * x + n[2] * y])); }
+      const a = (first * ratio ** i) / b.radius,
+        ca = Math.cos(a),
+        sa = Math.sin(a);
+      for (let j = 0; j < SECT; j++) {
+        const w = (j / SECT) * TAU,
+          x = Math.cos(w) * sa,
+          y = Math.sin(w) * sa;
+        put(1 + i * SECT + j, norm([c[0] * ca + e[0] * x + n[0] * y, c[1] * ca + e[1] * x + n[1] * y, c[2] * ca + e[2] * x + n[2] * y]));
+      }
     }
     const g = this.mesh.geometry;
-    g.attributes.position.needsUpdate = g.attributes.tint.needsUpdate = true; g.computeVertexNormals();
+    g.attributes.position.needsUpdate = g.attributes.tint.needsUpdate = true;
+    g.computeVertexNormals();
     const m = (x: number): number => x - Math.floor(x / TILE) * TILE;
     this.mat.uniforms.uTile.value.set(m(base[0]), m(base[1]), m(base[2]));
   }
@@ -289,35 +417,66 @@ void main(){
 
 /** Full-screen scattering pass drawn over planets and under vessels. */
 export class Air {
-  readonly mesh: THREE.Mesh; private readonly mat: THREE.ShaderMaterial;
+  readonly mesh: THREE.Mesh;
+  private readonly mat: THREE.ShaderMaterial;
   constructor() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     const v = (): { value: THREE.Vector3 } => ({ value: new THREE.Vector3() });
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: AIR_V, fragmentShader: AIR_F, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      vertexShader: AIR_V,
+      fragmentShader: AIR_F,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { uX: v(), uY: v(), uZ: v(), uO: v(), uSun: v(), uTau: v(), uTop: { value: 1 }, uH: { value: 1 }, uAlt: { value: 0 } },
     });
-    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false;
+    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh.frustumCulled = false;
   }
   /** `o` is the camera relative to the body centre. */
   update(b: Body, o: V3, sun: V3, cam: THREE.PerspectiveCamera): void {
     this.mesh.visible = !!b.atm;
     if (!b.atm) return;
-    const u = this.mat.uniforms, e = cam.matrixWorld.elements, ty = Math.tan((cam.fov * Math.PI) / 360), tx = ty * cam.aspect;
-    u.uX.value.set(e[0] * tx, e[1] * tx, e[2] * tx); u.uY.value.set(e[4] * ty, e[5] * ty, e[6] * ty); u.uZ.value.set(-e[8], -e[9], -e[10]);
-    u.uO.value.set(...scale(o, 1 / b.radius)); u.uSun.value.set(...sun); u.uTau.value.set(...airTau(b));
-    u.uTop.value = 1 + b.atm.height / b.radius; u.uH.value = b.atm.scale / b.radius; u.uAlt.value = (len(o) - b.radius) / b.radius;
+    const u = this.mat.uniforms,
+      e = cam.matrixWorld.elements,
+      ty = Math.tan((cam.fov * Math.PI) / 360),
+      tx = ty * cam.aspect;
+    u.uX.value.set(e[0] * tx, e[1] * tx, e[2] * tx);
+    u.uY.value.set(e[4] * ty, e[5] * ty, e[6] * ty);
+    u.uZ.value.set(-e[8], -e[9], -e[10]);
+    u.uO.value.set(...scale(o, 1 / b.radius));
+    u.uSun.value.set(...sun);
+    u.uTau.value.set(...airTau(b));
+    u.uTop.value = 1 + b.atm.height / b.radius;
+    u.uH.value = b.atm.scale / b.radius;
+    u.uAlt.value = (len(o) - b.radius) / b.radius;
   }
 }
 
-export interface Light { sun: THREE.Color; sky: THREE.Color; /** 0 night or vacuum, 1 full day at the surface. */ day: number }
+export interface Light {
+  sun: THREE.Color;
+  sky: THREE.Color;
+  /** 0 night or vacuum, 1 full day at the surface. */ day: number;
+}
 /** Direct and ambient light at a point relative to a body. */
 export function lightAt(b: Body, r: V3, sun: V3): Light {
-  const R = len(r), alt = Math.max(0, R - b.radius), up = scale(r, 1 / R), m = dot(up, sun), dip = Math.sqrt((2 * alt) / b.radius);
+  const R = len(r),
+    alt = Math.max(0, R - b.radius),
+    up = scale(r, 1 / R),
+    m = dot(up, sun),
+    dip = Math.sqrt((2 * alt) / b.radius);
   if (b.kind === 'star') return { sun: new THREE.Color(1, 1, 1), sky: new THREE.Color(0.02, 0.02, 0.025), day: 0 };
-  const seen = step(-0.02, 0.02, m + dip), tau = airTau(b), rho = b.atm && alt < b.atm.height ? Math.exp(-alt / b.atm.scale) : 0;
-  const mm = Math.max(0, m + dip * 0.6), path = rho * (1 / (mm + 0.06 / (1 + 12 * mm))), day = rho * step(-0.12, 0.25, m);
-  const s = tau.map((x) => Math.exp(-x * path) * seen * 1.15), top = Math.max(...tau, 1e-6), k = tau.map((x, i) => [0.075, 0.09, 0.12][i] + day * 0.42 * (0.45 + 0.55 * (x / top)));
+  const seen = step(-0.02, 0.02, m + dip),
+    tau = airTau(b),
+    rho = b.atm && alt < b.atm.height ? Math.exp(-alt / b.atm.scale) : 0;
+  const mm = Math.max(0, m + dip * 0.6),
+    path = rho * (1 / (mm + 0.06 / (1 + 12 * mm))),
+    day = rho * step(-0.12, 0.25, m);
+  const s = tau.map((x) => Math.exp(-x * path) * seen * 1.15),
+    top = Math.max(...tau, 1e-6),
+    k = tau.map((x, i) => [0.075, 0.09, 0.12][i] + day * 0.42 * (0.45 + 0.55 * (x / top)));
   return { sun: new THREE.Color(s[0], s[1], s[2]), sky: new THREE.Color(k[0], k[1], k[2]), day };
 }

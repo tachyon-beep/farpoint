@@ -41,16 +41,31 @@ export function assignFates(u: Universe, v: Vessel, grade: Grade): void {
 }
 /** Probability that no part of the design fails, and the worst contributors. */
 export function reliability(parts: VPart[], grade: Grade): { noFailure: number; expectedFailures: number } {
-  let ok = 1, n = 0;
-  for (const p of parts) { const r = risk(p); if (r) { ok *= 1 - r.p * GRADES[grade].risk; n += r.p * GRADES[grade].risk; } }
+  let ok = 1,
+    n = 0;
+  for (const p of parts) {
+    const r = risk(p);
+    if (r) {
+      ok *= 1 - r.p * GRADES[grade].risk;
+      n += r.p * GRADES[grade].risk;
+    }
+  }
   return { noFailure: ok, expectedFailures: n };
 }
 
 const SYMPTOM: Record<Fault, string> = {
-  shutdown: 'shut down: chamber pressure lost', 'low thrust': 'is running at 60% thrust', leak: 'is losing propellant', dead: 'stopped responding', jammed: 'is jammed', 'no ignitions left': 'did not light: no ignitions left',
+  shutdown: 'shut down: chamber pressure lost',
+  'low thrust': 'is running at 60% thrust',
+  leak: 'is losing propellant',
+  dead: 'stopped responding',
+  jammed: 'is jammed',
+  'no ignitions left': 'did not light: no ignitions left',
 };
 export function strike(sim: Sim, v: Vessel, p: VPart, fault: Fault): void {
-  p.fate = undefined; p.fault = fault; v.rev++; sim.touch(v);
+  p.fate = undefined;
+  p.fault = fault;
+  v.rev++;
+  sim.touch(v);
   // A leak shows only in the propellant figures until it is large.
   if (fault !== 'leak') sim.event(v, 'anomaly', `${v.name}: ${p.id} (${def(p).name}) ${SYMPTOM[fault]}.`, true);
 }
@@ -58,7 +73,10 @@ export function faultTick(sim: Sim, v: Vessel, dt: number): void {
   for (const p of v.parts) {
     if (p.fault === 'leak' && p.res.methalox) {
       p.res.methalox = Math.max(0, p.res.methalox - p.cap.methalox! * 4e-5 * dt);
-      if (p.res.methalox < p.cap.methalox! * 0.75 && !p.told) { p.told = true; sim.event(v, 'anomaly', `${v.name}: ${p.id} ${SYMPTOM.leak}; ${p.res.methalox.toFixed(0)} kg left in it.`, true); }
+      if (p.res.methalox < p.cap.methalox! * 0.75 && !p.told) {
+        p.told = true;
+        sim.event(v, 'anomaly', `${v.name}: ${p.id} ${SYMPTOM.leak}; ${p.res.methalox.toFixed(0)} kg left in it.`, true);
+      }
     }
     // After the drain, so a new leak is not charged for time before it opened.
     if (p.fate?.ut !== undefined && sim.u.ut >= p.fate.ut) strike(sim, v, p, p.fate.fault);
@@ -77,8 +95,12 @@ export function resetPart(sim: Sim, v: Vessel, p: VPart): string {
   if (!REMOTE.has(p.fault)) return `${p.id}: a power cycle cannot fix '${p.fault}'.`;
   if (p.tries) return `${p.id}: already power cycled without effect.`;
   p.tries = 1;
-  if (hash01(sim.u.sys.seed, `reset/${v.id}/${p.id}`) > 0.35) return `${p.id}: power cycle had no effect. Only a crew member on EVA can repair it.`;
-  p.fault = undefined; p.tries = undefined; v.rev++; sim.touch(v);
+  if (hash01(sim.u.sys.seed, `reset/${v.id}/${p.id}`) > 0.35)
+    return `${p.id}: power cycle had no effect. Only a crew member on EVA can repair it.`;
+  p.fault = undefined;
+  p.tries = undefined;
+  v.rev++;
+  sim.touch(v);
   sim.event(v, 'repaired', `${v.name}: ${p.id} is working again after a power cycle.`);
   return `${p.id}: back in operation.`;
 }
@@ -91,7 +113,12 @@ export function repairPart(sim: Sim, name: string, v: Vessel, p: VPart): string 
     sim.u.flags['tried:' + key] = sim.u.ut;
     if (hash01(sim.u.sys.seed, key) > 0.4) return `${name} (${c.role}) could not repair ${p.id}. An engineer always succeeds.`;
   }
-  p.fault = undefined; p.tries = undefined; p.told = undefined; p.starts = 0; v.rev++; sim.touch(v);
+  p.fault = undefined;
+  p.tries = undefined;
+  p.told = undefined;
+  p.starts = 0;
+  v.rev++;
+  sim.touch(v);
   sim.event(v, 'repaired', `${name} repaired ${p.id} on ${v.name}.`);
   return `${name} repaired ${p.id}.`;
 }
@@ -100,7 +127,9 @@ export function repairPart(sim: Sim, name: string, v: Vessel, p: VPart): string 
 
 /** Largest dynamic pressure times angle of attack a slender vehicle withstands, Pa deg. Short capsules are exempt. */
 export function loadLimit(v: Vessel): number {
-  const t = topo(v), wide = Math.max(...v.parts.filter((p) => !def(p).radial).map((p) => def(p).d)), ratio = (t.topZ - t.bottomZ) / wide;
+  const t = topo(v),
+    wide = Math.max(...v.parts.filter((p) => !def(p).radial).map((p) => def(p).d)),
+    ratio = (t.topZ - t.bottomZ) / wide;
   return ratio < 3.2 ? Infinity : 3.8e6 / ratio;
 }
 export function loads(sim: Sim, v: Vessel, q: number, angle: number, g: number, dt: number): void {
@@ -108,14 +137,28 @@ export function loads(sim: Sim, v: Vessel, q: number, angle: number, g: number, 
   if (load > 5e4) {
     const max = loadLimit(v);
     if (load > max) {
-      const com = massProps(v).com[2], stack = v.parts.filter((p) => p.parent && p.at !== 'side'), joints = stack.filter((p) => def(p).decouple), l = joints.length ? joints : stack;
+      const com = massProps(v).com[2],
+        stack = v.parts.filter((p) => p.parent && p.at !== 'side'),
+        joints = stack.filter((p) => def(p).decouple),
+        l = joints.length ? joints : stack;
       const p = l.sort((a, b) => Math.abs(a.pos[2] - com) - Math.abs(b.pos[2] - com))[0];
-      if (p) { destroy(sim, v, [p.id], `structural failure: ${(q / 1000).toFixed(0)} kPa at ${angle.toFixed(0)} deg angle of attack gives ${(load / 1000).toFixed(0)} kPa deg, limit ${(max / 1000).toFixed(0)}`); return; }
+      if (p) {
+        destroy(
+          sim,
+          v,
+          [p.id],
+          `structural failure: ${(q / 1000).toFixed(0)} kPa at ${angle.toFixed(0)} deg angle of attack gives ${(load / 1000).toFixed(0)} kPa deg, limit ${(max / 1000).toFixed(0)}`,
+        );
+        return;
+      }
     }
   }
   if (g > 9 && crewOf(v).length) {
     v.strain = (v.strain ?? 0) + (g - 9) ** 2 * dt;
-    if (v.strain > 600 && !(sim.u.ut < (v.blackout ?? 0))) { v.blackout = sim.u.ut + 90; sim.event(v, 'crew_blackout', `${v.name}: crew unconscious after ${g.toFixed(0)} g; no manual commands for 90 s.`, true); }
+    if (v.strain > 600 && !(sim.u.ut < (v.blackout ?? 0))) {
+      v.blackout = sim.u.ut + 90;
+      sim.event(v, 'crew_blackout', `${v.name}: crew unconscious after ${g.toFixed(0)} g; no manual commands for 90 s.`, true);
+    }
     if (v.strain > 4000) for (const c of crewOf(v)) loseCrew(sim, v, c, `sustained ${g.toFixed(0)} g`);
   } else if (v.strain) v.strain = Math.max(0, v.strain - 5 * dt);
 }
@@ -124,7 +167,8 @@ export function loads(sim: Sim, v: Vessel, q: number, angle: number, g: number, 
 
 /** Supplies eaten per person per Tellus day, kg. */
 export const RATION = 2.5;
-export const recycling = (v: Vessel): number => (total(v, 'ec') > 1 ? Math.max(0, ...v.parts.map((p) => (p.fault ? 0 : (def(p).recycle ?? 0)))) : 0);
+export const recycling = (v: Vessel): number =>
+  total(v, 'ec') > 1 ? Math.max(0, ...v.parts.map((p) => (p.fault ? 0 : (def(p).recycle ?? 0)))) : 0;
 /** Kilograms of supplies used per second. */
 export const appetite = (v: Vessel): number => (crewOf(v).length * RATION * (1 - recycling(v))) / DAY;
 
@@ -136,10 +180,12 @@ export function loseCrew(sim: Sim, v: Vessel, name: string, why: string): void {
 
 /** Dose units per day at the vessel now: 4 makes a person ill, 8 is lethal. */
 export function doseRate(u: Universe, v: Vessel, dt = 0): number {
-  const b = u.sys.bodies[v.body], alt = len(v.r) - b.radius;
+  const b = u.sys.bodies[v.body],
+    alt = len(v.r) - b.radius;
   if (b.atm && alt < b.atm.height) return 0;
   let rate = v.body === 'goliath' && len(v.r) < 4e7 ? 4 : 0;
-  const f = activeFlare(u, u.ut - dt / 2), sun = f ? sunlight(u, v, dt) : 0;
+  const f = activeFlare(u, u.ut - dt / 2),
+    sun = f ? sunlight(u, v, dt) : 0;
   // Tellus deflects most of a flare close in.
   const guard = v.body === u.sys.home && alt < 2.5e6 ? 0.08 : 1;
   rate += (0.01 + (f ? f.level * 4 * sun : 0)) * guard;
@@ -150,14 +196,23 @@ export function doseRate(u: Universe, v: Vessel, dt = 0): number {
 }
 
 export function crewTick(sim: Sim, v: Vessel, dt: number): void {
-  const u = sim.u, who = crewOf(v);
+  const u = sim.u,
+    who = crewOf(v);
   if (!who.length) return;
   if (u.realism.lifeSupport) {
-    const home = v.body === u.sys.home && !!v.ground, need = home ? 0 : appetite(v) * dt, got = draw(v, 'supplies', need), short = need > 0 ? 1 - got / need : 0, left = total(v, 'supplies') / (appetite(v) || 1);
-        if (left < DAY && !home && !(`low:${v.id}` in u.flags)) { u.flags[`low:${v.id}`] = u.ut; sim.event(v, 'supplies_low', `${v.name}: supplies for ${(left / DAY).toFixed(1)} days left.`, true); }
+    const home = v.body === u.sys.home && !!v.ground,
+      need = home ? 0 : appetite(v) * dt,
+      got = draw(v, 'supplies', need),
+      short = need > 0 ? 1 - got / need : 0,
+      left = total(v, 'supplies') / (appetite(v) || 1);
+    if (left < DAY && !home && !(`low:${v.id}` in u.flags)) {
+      u.flags[`low:${v.id}`] = u.ut;
+      sim.event(v, 'supplies_low', `${v.name}: supplies for ${(left / DAY).toFixed(1)} days left.`, true);
+    }
     if (left > 2 * DAY) delete u.flags[`low:${v.id}`];
     for (const n of who) {
-      const c = u.crew[n], was = c.hungry ?? 0;
+      const c = u.crew[n],
+        was = c.hungry ?? 0;
       c.hungry = short > 1e-6 && !home ? was + dt * short : Math.max(0, was - dt * 2);
       if (!was && c.hungry) sim.event(v, 'supplies_out', `${v.name}: supplies are exhausted. ${n} can last about 2 days without.`, true);
       if (c.hungry > 2 * DAY) loseCrew(sim, v, n, 'no supplies for 2 days');
@@ -166,9 +221,11 @@ export function crewTick(sim: Sim, v: Vessel, dt: number): void {
   if (u.realism.storms) {
     const add = (doseRate(u, v, dt) * dt) / DAY;
     for (const n of crewOf(v)) {
-      const c = u.crew[n], was = c.dose ?? 0;
+      const c = u.crew[n],
+        was = c.dose ?? 0;
       c.dose = was + add;
-      if (was < 4 && c.dose >= 4) sim.event(v, 'radiation', `${n} is ill from radiation (dose ${c.dose.toFixed(1)}; 8 is fatal). No EVA or science from ${n}.`, true);
+      if (was < 4 && c.dose >= 4)
+        sim.event(v, 'radiation', `${n} is ill from radiation (dose ${c.dose.toFixed(1)}; 8 is fatal). No EVA or science from ${n}.`, true);
       if (c.dose >= 8) loseCrew(sim, v, n, 'radiation');
     }
   }
@@ -180,18 +237,41 @@ export function spaceWeather(sim: Sim): void {
   const u = sim.u;
   if (!u.realism.storms) return;
   const out = u.vessels.some((v) => v.kind === 'craft' && v.launched !== null);
-  for (const f of warnedFlares(u)) { const k = `flare:${Math.round(f.start)}`; if (!(k in u.flags)) { u.flags[k] = u.ut; sim.event(null, 'flare_warning', `Solar flare of strength ${f.level}/4 expected from UT ${f.start.toFixed(0)} to ${f.end.toFixed(0)}. Unshielded crew far from Tellus would take about ${((f.level * 4 * (f.end - f.start)) / DAY).toFixed(1)} dose units (4 = ill, 8 = fatal).`, out); } }
-  const now = activeFlare(u), k = now ? `flare-on:${Math.round(now.start)}` : '';
-  if (now && !(k in u.flags)) { u.flags[k] = u.ut; sim.event(null, 'flare', `Solar flare in progress, strength ${now.level}/4, until UT ${now.end.toFixed(0)}. Radio range is halved.`, out); }
+  for (const f of warnedFlares(u)) {
+    const k = `flare:${Math.round(f.start)}`;
+    if (!(k in u.flags)) {
+      u.flags[k] = u.ut;
+      sim.event(
+        null,
+        'flare_warning',
+        `Solar flare of strength ${f.level}/4 expected from UT ${f.start.toFixed(0)} to ${f.end.toFixed(0)}. Unshielded crew far from Tellus would take about ${((f.level * 4 * (f.end - f.start)) / DAY).toFixed(1)} dose units (4 = ill, 8 = fatal).`,
+        out,
+      );
+    }
+  }
+  const now = activeFlare(u),
+    k = now ? `flare-on:${Math.round(now.start)}` : '';
+  if (now && !(k in u.flags)) {
+    u.flags[k] = u.ut;
+    sim.event(
+      null,
+      'flare',
+      `Solar flare in progress, strength ${now.level}/4, until UT ${now.end.toFixed(0)}. Radio range is halved.`,
+      out,
+    );
+  }
 }
 
 /** Entry plasma cuts radio links. */
 export function plasma(u: Universe, v: Vessel): boolean {
   if (!u.realism.comms || v.ground || len(v.v) < 1900) return false;
-  const b = u.sys.bodies[v.body], a = air(b, len(v.r) - b.radius);
+  const b = u.sys.bodies[v.body],
+    a = air(b, len(v.r) - b.radius);
   return a.rho > 0 && Math.sqrt(a.rho) * len(v.v) ** 3 > 2.5e8;
 }
 /** One-way signal time to the ground network, s. */
-export function signalDelay(u: Universe, v: Vessel, distance: number): number { return u.realism.comms && !crewOf(v).length ? distance / 299792458 : 0; }
+export function signalDelay(u: Universe, v: Vessel, distance: number): number {
+  return u.realism.comms && !crewOf(v).length ? distance / 299792458 : 0;
+}
 export type { V3 };
 export { sub };

@@ -3,43 +3,116 @@ import { campaignStep, funds } from './campaign.ts';
 import type { Sim } from '../core/sim.ts';
 import { missionById } from './library.ts';
 
-export const realismName = (r: Realism): string => (Object.values(r).every(Boolean) ? 'realistic' : Object.values(r).some(Boolean) ? `classic with ${Object.entries(r).filter((e) => e[1]).map((e) => e[0]).join(', ')}` : 'classic');
+export const realismName = (r: Realism): string =>
+  Object.values(r).every(Boolean)
+    ? 'realistic'
+    : Object.values(r).some(Boolean)
+      ? `classic with ${Object.entries(r)
+          .filter((e) => e[1])
+          .map((e) => e[0])
+          .join(', ')}`
+      : 'classic';
 const TRUST = { manual: 1, standard: 0.9, full: 0.75 } as const;
 
 /** Marks newly met objectives. Installed as the simulator's step hook. */
 export function track(s: Sim, now = false): void {
-  const m = s.u.mission, def = missionById(m.id);
+  const m = s.u.mission,
+    def = missionById(m.id);
   if (!def || m.finished) return;
   if (s.u.campaign && !m.failed) campaignStep(s, now);
-  if (s.u.ut > m.deadline && !m.failed) { m.failed = 'deadline passed'; s.event(null, 'mission_failed', 'The mission deadline has passed; no further objectives can be scored.', true); }
-  if (m.failed) return;
-  for (const o of def.objectives) if (!(o.id in m.done) && o.check(s)) {
-    m.done[o.id] = s.u.ut;
-    const all = def.objectives.every((x) => x.id in m.done);
-    s.event(null, 'objective', `Objective complete: ${o.text} (+${o.points}).`, false);
-    if (all) s.event(null, 'mission_complete', 'All objectives complete. Call finish_mission for the final report.', true);
+  if (s.u.ut > m.deadline && !m.failed) {
+    m.failed = 'deadline passed';
+    s.event(null, 'mission_failed', 'The mission deadline has passed; no further objectives can be scored.', true);
   }
+  if (m.failed) return;
+  for (const o of def.objectives)
+    if (!(o.id in m.done) && o.check(s)) {
+      m.done[o.id] = s.u.ut;
+      const all = def.objectives.every((x) => x.id in m.done);
+      s.event(null, 'objective', `Objective complete: ${o.text} (+${o.points}).`, false);
+      if (all) s.event(null, 'mission_complete', 'All objectives complete. Call finish_mission for the final report.', true);
+    }
 }
 
 export interface Report {
-  mission: string; assist: string; realism: string; seed: number; finished: boolean; score: number; adjustedScore: number;
+  mission: string;
+  assist: string;
+  realism: string;
+  seed: number;
+  finished: boolean;
+  score: number;
+  adjustedScore: number;
   objectives: { id: string; text: string; points: number; done: boolean; ut: number | null }[];
-  objectivePoints: number; efficiency: { cost: number; time: number }; crewLost: string[]; failed: string | null;
-  /** Open-ended campaign results. */ agency?: { funds: number; reputation: number; contractsDone: number; contractsFailed: number; technologies: string[] };
-  usage: { netCost: number; spent: number; recovered: number; launches: number; propellantKg: number; missionTime: number; science: number };
+  objectivePoints: number;
+  efficiency: { cost: number; time: number };
+  crewLost: string[];
+  failed: string | null;
+  /** Open-ended campaign results. */ agency?: {
+    funds: number;
+    reputation: number;
+    contractsDone: number;
+    contractsFailed: number;
+    technologies: string[];
+  };
+  usage: {
+    netCost: number;
+    spent: number;
+    recovered: number;
+    launches: number;
+    propellantKg: number;
+    missionTime: number;
+    science: number;
+  };
 }
 /** 85 points for objectives and 15 for efficiency once complete, minus 20 per crew member lost. */
 export function report(s: Sim): Report {
-  const u = s.u, m = u.mission, def = missionById(m.id)!, objectives = def.objectives.map((o) => ({ id: o.id, text: o.text, points: o.points, done: o.id in m.done, ut: m.done[o.id] ?? null }));
-  const pts = objectives.reduce((n, o) => n + (o.done ? o.points : 0), 0), max = objectives.reduce((n, o) => n + o.points, 0) || 1, all = objectives.length > 0 && objectives.every((o) => o.done);
-  const net = u.spent - u.recovered, last = all ? Math.max(...objectives.map((o) => o.ut!)) : u.ut;
-  const cost = all ? Math.min(1, def.par.cost / Math.max(1, net)) : 0, time = all ? Math.min(1, def.par.time / Math.max(1, last)) : 0;
-  const crewLost = Object.values(u.crew).filter((c) => c.status === 'lost').map((c) => c.name);
+  const u = s.u,
+    m = u.mission,
+    def = missionById(m.id)!,
+    objectives = def.objectives.map((o) => ({ id: o.id, text: o.text, points: o.points, done: o.id in m.done, ut: m.done[o.id] ?? null }));
+  const pts = objectives.reduce((n, o) => n + (o.done ? o.points : 0), 0),
+    max = objectives.reduce((n, o) => n + o.points, 0) || 1,
+    all = objectives.length > 0 && objectives.every((o) => o.done);
+  const net = u.spent - u.recovered,
+    last = all ? Math.max(...objectives.map((o) => o.ut!)) : u.ut;
+  const cost = all ? Math.min(1, def.par.cost / Math.max(1, net)) : 0,
+    time = all ? Math.min(1, def.par.time / Math.max(1, last)) : 0;
+  const crewLost = Object.values(u.crew)
+    .filter((c) => c.status === 'lost')
+    .map((c) => c.name);
   const score = Math.max(0, Math.round(((85 * pts) / max + 10 * cost + 5 * time - 20 * crewLost.length) * 10) / 10);
   return {
-    mission: m.id, assist: m.assist, realism: realismName(s.u.realism), seed: m.seed, finished: m.finished, score, adjustedScore: Math.round(score * TRUST[m.assist] * (realismName(s.u.realism) === 'realistic' ? 1.15 : 1) * 10) / 10, objectives, objectivePoints: pts,
-    efficiency: { cost: +cost.toFixed(3), time: +time.toFixed(3) }, crewLost, failed: m.failed,
-    ...(u.campaign ? { agency: { funds: Math.round(funds(u)), reputation: u.campaign.rep, contractsDone: u.campaign.contracts.filter((c) => c.state === 'done').length, contractsFailed: u.campaign.contracts.filter((c) => c.state === 'failed').length, technologies: u.campaign.tech } } : {}),
-    usage: { netCost: Math.round(net), spent: Math.round(u.spent), recovered: Math.round(u.recovered), launches: u.launches, propellantKg: Math.round(u.propellant), missionTime: Math.round(u.ut), science: +u.science.total.toFixed(1) },
+    mission: m.id,
+    assist: m.assist,
+    realism: realismName(s.u.realism),
+    seed: m.seed,
+    finished: m.finished,
+    score,
+    adjustedScore: Math.round(score * TRUST[m.assist] * (realismName(s.u.realism) === 'realistic' ? 1.15 : 1) * 10) / 10,
+    objectives,
+    objectivePoints: pts,
+    efficiency: { cost: +cost.toFixed(3), time: +time.toFixed(3) },
+    crewLost,
+    failed: m.failed,
+    ...(u.campaign
+      ? {
+          agency: {
+            funds: Math.round(funds(u)),
+            reputation: u.campaign.rep,
+            contractsDone: u.campaign.contracts.filter((c) => c.state === 'done').length,
+            contractsFailed: u.campaign.contracts.filter((c) => c.state === 'failed').length,
+            technologies: u.campaign.tech,
+          },
+        }
+      : {}),
+    usage: {
+      netCost: Math.round(net),
+      spent: Math.round(u.spent),
+      recovered: Math.round(u.recovered),
+      launches: u.launches,
+      propellantKg: Math.round(u.propellant),
+      missionTime: Math.round(u.ut),
+      science: +u.science.total.toFixed(1),
+    },
   };
 }

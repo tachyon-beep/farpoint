@@ -1,20 +1,35 @@
 import { readFileSync } from 'node:fs';
 import { type LogLine, Session } from './session.ts';
 
-export interface ReplayResult { calls: number; match: boolean; divergedAt: number | null; finalHash: string; expectedHash: string; session: Session }
+export interface ReplayResult {
+  calls: number;
+  match: boolean;
+  divergedAt: number | null;
+  finalHash: string;
+  expectedHash: string;
+  session: Session;
+}
 /** Re-executes a session log and compares the state hash after every call. */
 export function replay(file: string): ReplayResult {
-  const lines = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)), head = lines[0];
+  const lines = readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l)),
+    head = lines[0];
   if (!head?.header) throw new Error('Not a Farpoint log: missing header line.');
   const s = new Session({ mission: head.mission, assist: head.assist, seed: head.seed, realism: head.realism });
   s.designs = head.designs ?? [];
-  let diverged: number | null = null, calls = 0, expected = '';
+  let diverged: number | null = null,
+    calls = 0,
+    expected = '';
   for (const l of lines.slice(1) as LogLine[]) {
     if (!l.tool) continue;
     // The header already covers a successful start; a refused one is repeated against a locked session.
     if (l.tool === 'start_mission' && l.ok) continue;
     s.locked = l.tool === 'start_mission';
-    s.call(l.tool, l.args, { name: l.from, role: l.role, calls: 0, errors: 0, seen: 0, online: true }); calls++; expected = l.hash;
+    s.call(l.tool, l.args, { name: l.from, role: l.role, calls: 0, errors: 0, seen: 0, online: true });
+    calls++;
+    expected = l.hash;
     if (diverged === null && s.sim.hash() !== l.hash) diverged = l.n;
   }
   return { calls, match: diverged === null, divergedAt: diverged, finalHash: s.sim.hash(), expectedHash: expected, session: s };

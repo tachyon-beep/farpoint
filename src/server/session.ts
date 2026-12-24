@@ -9,27 +9,84 @@ import { missionById } from '../missions/library.ts';
 import { type Report, report, track } from '../missions/score.ts';
 import { lint } from '../core/program.ts';
 import { blind, CLASSIC, REALISTIC } from '../core/environment.ts';
-import { checkCommand, delayTo, TOOLS, ToolError } from './tools.ts';
+import { checkCommand, delayTo, TOOLS, ToolError } from './tools/index.ts';
 
 export const ROLES = ['director', 'pilot', 'navigator', 'engineer', 'scientist', 'observer'] as const;
 export type Role = (typeof ROLES)[number];
-export interface Client { name: string; role: Role; calls: number; errors: number; /** Messages already read. */ seen: number; online: boolean }
-export interface Result { ok: boolean; text: string; data?: unknown; /** PNG picture. */ image?: Buffer }
-export interface Poll { question: string; by: string; open: boolean; votes: Record<string, { vote: 'go' | 'no-go'; reason?: string }> }
+export interface Client {
+  name: string;
+  role: Role;
+  calls: number;
+  errors: number;
+  /** Messages already read. */ seen: number;
+  online: boolean;
+}
+export interface Result {
+  ok: boolean;
+  text: string;
+  data?: unknown;
+  /** PNG picture. */ image?: Buffer;
+}
+export interface Poll {
+  question: string;
+  by: string;
+  open: boolean;
+  votes: Record<string, { vote: 'go' | 'no-go'; reason?: string }>;
+}
 /** Tools whose effect must travel to the vessel by radio. */
-const BY_RADIO = new Set(['set_controls', 'stage', 'part_action', 'translate', 'upload_program', 'execute_node', 'autopilot', 'science', 'drive', 'transfer_resource', 'remove_nodes']);
-export interface LogLine { n: number; tool: string; args: unknown; from: string; role: Role; ok: boolean; ut: number; hash: string; error?: string }
+const BY_RADIO = new Set([
+  'set_controls',
+  'stage',
+  'part_action',
+  'translate',
+  'upload_program',
+  'execute_node',
+  'autopilot',
+  'science',
+  'drive',
+  'transfer_resource',
+  'remove_nodes',
+]);
+export interface LogLine {
+  n: number;
+  tool: string;
+  args: unknown;
+  from: string;
+  role: Role;
+  ok: boolean;
+  ut: number;
+  hash: string;
+  error?: string;
+}
 
 export type RealismName = 'classic' | 'realistic';
 const RANK = { manual: 0, standard: 1, full: 2 } as const;
 /** Trims numbers to six significant digits so replies stay short; times keep their decimals. */
-const tidy = (_: string, v: unknown): unknown => (typeof v === 'number' ? (Number.isFinite(v) ? (Math.abs(v) < 1e-9 ? 0 : Math.abs(v) >= 1e5 ? Math.round(v * 10) / 10 : +v.toPrecision(6)) : null) : v);
+const tidy = (_: string, v: unknown): unknown =>
+  typeof v === 'number'
+    ? Number.isFinite(v)
+      ? Math.abs(v) < 1e-9
+        ? 0
+        : Math.abs(v) >= 1e5
+          ? Math.round(v * 10) / 10
+          : +v.toPrecision(6)
+      : null
+    : v;
 
 /** One-line argument summary for error messages. */
 function signature(input: z.ZodObject): string {
   const j = z.toJSONSchema(input) as { properties?: Record<string, any>; required?: string[] };
-  const type = (p: any): string => p.enum ? p.enum.join('|') : p.anyOf ? p.anyOf.map(type).join(' or ') : `${p.type}${p.minimum > -1e9 || p.maximum < 1e9 ? ` ${p.minimum ?? ''}..${p.maximum ?? ''}` : ''}`;
-  return Object.entries(j.properties ?? {}).map(([k, p]) => `${k}${j.required?.includes(k) ? '' : '?'}: ${type(p)}`).join(', ') || 'none';
+  const type = (p: any): string =>
+    p.enum
+      ? p.enum.join('|')
+      : p.anyOf
+        ? p.anyOf.map(type).join(' or ')
+        : `${p.type}${p.minimum > -1e9 || p.maximum < 1e9 ? ` ${p.minimum ?? ''}..${p.maximum ?? ''}` : ''}`;
+  return (
+    Object.entries(j.properties ?? {})
+      .map(([k, p]) => `${k}${j.required?.includes(k) ? '' : '?'}: ${type(p)}`)
+      .join(', ') || 'none'
+  );
 }
 
 /** One mission shared by every connected client. */
@@ -40,7 +97,9 @@ export class Session {
   clients = new Map<string, Client>();
   checkpoints = new Map<string, string>();
   owner: Client = { name: 'local', role: 'director', calls: 0, errors: 0, seen: 0, online: true };
-  calls = 0; errors = 0; toolUse: Record<string, number> = Object.create(null);
+  calls = 0;
+  errors = 0;
+  toolUse: Record<string, number> = Object.create(null);
   /** Increments whenever a mission starts. */ serial = 0;
   /** Rehearsals flown in this mission. */ rehearsals = 0;
   poll: Poll | null = null;
@@ -56,74 +115,178 @@ export class Session {
     this.start(opts.mission ?? 'sandbox', opts.assist ?? 'standard', opts.seed ?? 1, opts.realism ?? 'classic');
   }
 
-  get realism(): RealismName { return this.realismChoice; }
+  get realism(): RealismName {
+    return this.realismChoice;
+  }
   start(mission: string, assist: Assist, seed: number, realism: RealismName = 'classic'): void {
     const def = missionById(mission);
     if (!def) throw new ToolError(`No mission '${mission}'.`);
     this.realismChoice = realism;
     const u = newUniverse(seed, { ...(realism === 'realistic' ? REALISTIC : CLASSIC), ...def.realism });
-    u.mission = { id: mission, assist, seed, budget: def.budget, deadline: def.deadline, done: {}, failed: null, finished: false, vars: {}, watchedEvents: 0 };
+    u.mission = {
+      id: mission,
+      assist,
+      seed,
+      budget: def.budget,
+      deadline: def.deadline,
+      done: {},
+      failed: null,
+      finished: false,
+      vars: {},
+      watchedEvents: 0,
+    };
     this.sim = new Sim(u);
     def.setup?.(this.sim);
-    u.events = []; this.wire(); this.sim.frames = [];
+    u.events = [];
+    this.wire();
+    this.sim.frames = [];
     if (u.campaign) track(this.sim);
-    this.calls = 0; this.errors = 0; this.toolUse = Object.create(null); this.serial++; this.checkpoints.clear(); this.messages = []; this.rehearsals = 0; this.poll = null;
-    for (const c of this.clients.values()) { c.calls = 0; c.errors = 0; c.seen = 0; }
+    this.calls = 0;
+    this.errors = 0;
+    this.toolUse = Object.create(null);
+    this.serial++;
+    this.checkpoints.clear();
+    this.messages = [];
+    this.rehearsals = 0;
+    this.poll = null;
+    for (const c of this.clients.values()) {
+      c.calls = 0;
+      c.errors = 0;
+      c.seen = 0;
+    }
     if (this.dir) {
       mkdirSync(this.dir, { recursive: true });
       this.logFile = join(this.dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${mission}.jsonl`);
       this.write({ header: true, version: 1, mission, assist, seed, realism, designs: this.designs, started: new Date().toISOString() });
     }
   }
-  restore(json: string): void { this.sim = new Sim(JSON.parse(json, (k, v) => (k === 'soi' && v === null ? Infinity : v)) as Universe); this.wire(); this.serial++; }
+  restore(json: string): void {
+    this.sim = new Sim(JSON.parse(json, (k, v) => (k === 'soi' && v === null ? Infinity : v)) as Universe);
+    this.wire();
+    this.serial++;
+  }
 
   /** Connects the simulator to scoring and to commands arriving by radio. */
   private wire(): void {
     this.sim.watch = (s) => track(s);
-    this.sim.deliver = (q) => { try { const out = TOOLS[q.tool].run(this, q.args, this.owner); return { ok: true, text: typeof out === 'string' ? out : JSON.stringify(out, tidy) }; } catch (e) { return { ok: false, text: (e as Error).message }; } };
+    this.sim.deliver = (q) => {
+      try {
+        const out = TOOLS[q.tool].run(this, q.args, this.owner);
+        return { ok: true, text: typeof out === 'string' ? out : JSON.stringify(out, tidy) };
+      } catch (e) {
+        return { ok: false, text: (e as Error).message };
+      }
+    };
   }
   /** A hazard-free copy for rehearsal; nothing done to it reaches the mission. */
   rehearsalCopy(): Session {
-    const s = new Session({ mission: 'sandbox', assist: this.sim.u.mission.assist }), u = structuredClone(this.sim.u);
+    const s = new Session({ mission: 'sandbox', assist: this.sim.u.mission.assist }),
+      u = structuredClone(this.sim.u);
     blind(u, false);
-    s.realismChoice = this.realismChoice; s.sim = new Sim(u); s.wire(); s.designs = this.designs; return s;
+    s.realismChoice = this.realismChoice;
+    s.sim = new Sim(u);
+    s.wire();
+    s.designs = this.designs;
+    return s;
   }
 
-  report(): Report & { toolCalls: number; toolErrors: number; rehearsals: number; toolUse: Record<string, number>; agents: Client[]; stateHash: string } {
-    return { ...report(this.sim), toolCalls: this.calls, toolErrors: this.errors, rehearsals: this.rehearsals, toolUse: this.toolUse, agents: [...this.clients.values()], stateHash: this.sim.hash() };
+  report(): Report & {
+    toolCalls: number;
+    toolErrors: number;
+    rehearsals: number;
+    toolUse: Record<string, number>;
+    agents: Client[];
+    stateHash: string;
+  } {
+    return {
+      ...report(this.sim),
+      toolCalls: this.calls,
+      toolErrors: this.errors,
+      rehearsals: this.rehearsals,
+      toolUse: this.toolUse,
+      agents: [...this.clients.values()],
+      stateHash: this.sim.hash(),
+    };
   }
-  private write(o: unknown): void { if (this.logFile) appendFileSync(this.logFile, JSON.stringify(o) + '\n'); }
+  private write(o: unknown): void {
+    if (this.logFile) appendFileSync(this.logFile, JSON.stringify(o) + '\n');
+  }
 
   call(name: string, args: unknown, client: Client = this.owner): Result {
     const tool = TOOLS[name];
-    this.calls++; client.calls++; this.toolUse[name] = (this.toolUse[name] ?? 0) + 1;
-    const file = this.logFile, sim = this.sim, mutates = !tool?.reads;
+    this.calls++;
+    client.calls++;
+    this.toolUse[name] = (this.toolUse[name] ?? 0) + 1;
+    const file = this.logFile,
+      sim = this.sim,
+      mutates = !tool?.reads;
     const save = mutates && tool ? { u: structuredClone(sim.u), designs: this.designs, messages: [...this.messages], sim } : null;
-    let res: Result, ran = false;
+    let res: Result,
+      ran = false;
     try {
       if (!tool) throw new ToolError(`Unknown tool '${name}'. Tools: ${Object.keys(TOOLS).join(', ')}.`);
-      if (tool.roles && !tool.roles.includes(client.role)) throw new ToolError(`Your role '${client.role}' may not use ${name}. Allowed roles: ${tool.roles.join(', ')}. Ask a teammate with post_message.`);
+      if (tool.roles && !tool.roles.includes(client.role))
+        throw new ToolError(
+          `Your role '${client.role}' may not use ${name}. Allowed roles: ${tool.roles.join(', ')}. Ask a teammate with post_message.`,
+        );
       const level = sim.u.mission.assist;
-      if (tool.assist && RANK[level] < RANK[tool.assist]) throw new ToolError(`${name} needs assist level '${tool.assist}' but this mission runs at '${level}'.`);
-      if (mutates && sim.u.mission.finished && !['start_mission', 'post_message', 'check_design'].includes(name)) throw new ToolError('The mission is finished. Start another with start_mission.');
+      if (tool.assist && RANK[level] < RANK[tool.assist])
+        throw new ToolError(`${name} needs assist level '${tool.assist}' but this mission runs at '${level}'.`);
+      if (mutates && sim.u.mission.finished && !['start_mission', 'post_message', 'check_design'].includes(name))
+        throw new ToolError('The mission is finished. Start another with start_mission.');
       const parsed = (tool.input as z.ZodObject).strict().safeParse(args ?? {});
-      if (!parsed.success) throw new ToolError(`Invalid arguments for ${name}: ` + parsed.error.issues.slice(0, 6).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ') + `. Accepted: ${signature(tool.input)}.`);
-      ran = true; this.role = client.role;
-      const late = BY_RADIO.has(name) ? this.sendLater(name, parsed.data) : null, out = late ?? tool.run(this, parsed.data, client);
+      if (!parsed.success)
+        throw new ToolError(
+          `Invalid arguments for ${name}: ` +
+            parsed.error.issues
+              .slice(0, 6)
+              .map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`)
+              .join('; ') +
+            `. Accepted: ${signature(tool.input)}.`,
+        );
+      ran = true;
+      this.role = client.role;
+      const late = BY_RADIO.has(name) ? this.sendLater(name, parsed.data) : null,
+        out = late ?? tool.run(this, parsed.data, client);
       if (mutates && name !== 'advance' && !this.sim.u.mission.finished) track(this.sim, true);
-      if (out && typeof out === 'object' && 'png' in out) { const { png, ...rest } = out as { png: Buffer }; res = { ok: true, text: JSON.stringify(rest, tidy), data: rest, image: png }; }
-      else res = typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: JSON.stringify(out, tidy), data: out };
+      if (out && typeof out === 'object' && 'png' in out) {
+        const { png, ...rest } = out as { png: Buffer };
+        res = { ok: true, text: JSON.stringify(rest, tidy), data: rest, image: png };
+      } else res = typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: JSON.stringify(out, tidy), data: out };
     } catch (e) {
       // Undo partial changes so a failed call never alters the simulation.
-      if (save && ran) { this.sim = save.sim; this.sim.u = save.u; this.sim.reset(); this.designs = save.designs; this.messages = save.messages; }
-      this.errors++; client.errors++;
+      if (save && ran) {
+        this.sim = save.sim;
+        this.sim.u = save.u;
+        this.sim.reset();
+        this.designs = save.designs;
+        this.messages = save.messages;
+      }
+      this.errors++;
+      client.errors++;
       const known = e instanceof ToolError || (e as Error).message?.startsWith('Expression');
-      res = { ok: false, text: known ? (e as Error).message : `Internal error in ${name}: ${(e as Error).message}. The simulation was left unchanged.` };
+      res = {
+        ok: false,
+        text: known ? (e as Error).message : `Internal error in ${name}: ${(e as Error).message}. The simulation was left unchanged.`,
+      };
       if (!known) console.error(e);
     }
     if (mutates || !res.ok) {
-      const line: LogLine = { n: this.calls, tool: name, args: args ?? {}, from: client.name, role: client.role, ok: res.ok, ut: this.sim.u.ut, hash: this.sim.hash(), ...(res.ok ? {} : { error: res.text }) };
-      const target = this.logFile; if (name === 'start_mission') this.logFile = file; this.write(line); this.logFile = target;
+      const line: LogLine = {
+        n: this.calls,
+        tool: name,
+        args: args ?? {},
+        from: client.name,
+        role: client.role,
+        ok: res.ok,
+        ut: this.sim.u.ut,
+        hash: this.sim.hash(),
+        ...(res.ok ? {} : { error: res.text }),
+      };
+      const target = this.logFile;
+      if (name === 'start_mission') this.logFile = file;
+      this.write(line);
+      this.logFile = target;
       if (name === 'finish_mission' && res.ok) this.write({ report: this.report() });
     }
     const unread = client === this.owner ? 0 : this.messages.length - client.seen;
@@ -135,21 +298,41 @@ export class Session {
   private sendLater(tool: string, args: Record<string, unknown>): Record<string, unknown> | null {
     const u = this.sim.u;
     if (!u.realism.comms || args.action === 'list') return null;
-    const list = u.vessels.filter((v) => v.kind === 'craft'), v = args.vessel === undefined ? (list.length === 1 ? list[0] : undefined) : this.sim.find(String(args.vessel));
+    const list = u.vessels.filter((v) => v.kind === 'craft'),
+      v = args.vessel === undefined ? (list.length === 1 ? list[0] : undefined) : this.sim.find(String(args.vessel));
     if (!v || v.kind !== 'craft' || (tool === 'remove_nodes' && v.ap?.kind !== 'node')) return null;
     const delay = delayTo(u, v);
     if (delay < 1) return null;
     checkCommand(this, v.id);
-    if (tool === 'upload_program' && args.program) { let p = args.program as any; try { if (typeof p === 'string') p = JSON.parse(p); } catch (e) { throw new ToolError(`The program is not valid JSON: ${(e as Error).message}`); } const errs = lint(p, v, u.mission.assist); if (errs.length) throw new ToolError('Program rejected:\n- ' + errs.slice(0, 12).join('\n- ')); }
-    const at = u.ut + delay; u.uplink.push({ at, tool, args: { ...args, vessel: v.id }, vessel: v.id });
-    return { queued: tool, delay_s: delay, arrives_ut: at, note: `${v.name} is ${delay.toFixed(0)} light seconds away. The command runs on arrival; advance and read the command_received or command_failed event. For events there, upload a program in advance.` };
+    if (tool === 'upload_program' && args.program) {
+      let p = args.program as any;
+      try {
+        if (typeof p === 'string') p = JSON.parse(p);
+      } catch (e) {
+        throw new ToolError(`The program is not valid JSON: ${(e as Error).message}`);
+      }
+      const errs = lint(p, v, u.mission.assist);
+      if (errs.length) throw new ToolError('Program rejected:\n- ' + errs.slice(0, 12).join('\n- '));
+    }
+    const at = u.ut + delay;
+    u.uplink.push({ at, tool, args: { ...args, vessel: v.id }, vessel: v.id });
+    return {
+      queued: tool,
+      delay_s: delay,
+      arrives_ut: at,
+      note: `${v.name} is ${delay.toFixed(0)} light seconds away. The command runs on arrival; advance and read the command_received or command_failed event. For events there, upload a program in advance.`,
+    };
   }
 
   join(name: string, role: Role): Client {
     // A member who reconnects continues under the same name.
     const old = this.clients.get(name);
-    if (old && !old.online && old.role === role) { old.online = true; return old; }
-    let n = name, i = 2;
+    if (old && !old.online && old.role === role) {
+      old.online = true;
+      return old;
+    }
+    let n = name,
+      i = 2;
     while (this.clients.has(n)) n = `${name}-${i++}`;
     const c: Client = { name: n, role, calls: 0, errors: 0, seen: this.messages.length, online: true };
     this.clients.set(n, c);
