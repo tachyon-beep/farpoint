@@ -156,7 +156,7 @@
     },
     {
       "mission": "prospector",
-      "level": 4,
+      "level": 5,
       "seed": 5201,
       "assist": "standard",
       "realism": "realistic",
@@ -165,7 +165,7 @@
     },
     {
       "mission": "prospector",
-      "level": 4,
+      "level": 5,
       "seed": 5202,
       "assist": "standard",
       "realism": "realistic",
@@ -174,7 +174,7 @@
     },
     {
       "mission": "prospector",
-      "level": 4,
+      "level": 5,
       "seed": 5203,
       "assist": "standard",
       "realism": "realistic",
@@ -183,7 +183,7 @@
     },
     {
       "mission": "prospector",
-      "level": 4,
+      "level": 5,
       "seed": 5204,
       "assist": "standard",
       "realism": "realistic",
@@ -192,7 +192,7 @@
     },
     {
       "mission": "prospector",
-      "level": 4,
+      "level": 5,
       "seed": 5205,
       "assist": "standard",
       "realism": "realistic",
@@ -201,7 +201,7 @@
     },
     {
       "mission": "prospector",
-      "level": 4,
+      "level": 5,
       "seed": 5206,
       "assist": "standard",
       "realism": "realistic",
@@ -210,7 +210,7 @@
     },
     {
       "mission": "prospector",
-      "level": 4,
+      "level": 5,
       "seed": 5207,
       "assist": "standard",
       "realism": "realistic",
@@ -219,8 +219,8 @@
     },
     {
       "mission": "prospector",
-      "level": 4,
-      "seed": 5208,
+      "level": 5,
+      "seed": 5514,
       "assist": "standard",
       "realism": "realistic",
       "world": "standard",
@@ -300,7 +300,7 @@
     },
     {
       "mission": "stricken",
-      "level": 4,
+      "level": 5,
       "seed": 5401,
       "assist": "standard",
       "realism": "expert",
@@ -309,7 +309,7 @@
     },
     {
       "mission": "stricken",
-      "level": 4,
+      "level": 5,
       "seed": 5402,
       "assist": "standard",
       "realism": "expert",
@@ -318,7 +318,7 @@
     },
     {
       "mission": "stricken",
-      "level": 4,
+      "level": 5,
       "seed": 5403,
       "assist": "standard",
       "realism": "expert",
@@ -327,7 +327,7 @@
     },
     {
       "mission": "stricken",
-      "level": 4,
+      "level": 5,
       "seed": 5404,
       "assist": "standard",
       "realism": "expert",
@@ -336,7 +336,7 @@
     },
     {
       "mission": "stricken",
-      "level": 4,
+      "level": 5,
       "seed": 5405,
       "assist": "standard",
       "realism": "expert",
@@ -345,7 +345,7 @@
     },
     {
       "mission": "stricken",
-      "level": 4,
+      "level": 5,
       "seed": 5406,
       "assist": "standard",
       "realism": "expert",
@@ -354,7 +354,7 @@
     },
     {
       "mission": "stricken",
-      "level": 4,
+      "level": 5,
       "seed": 5407,
       "assist": "standard",
       "realism": "expert",
@@ -363,7 +363,7 @@
     },
     {
       "mission": "stricken",
-      "level": 4,
+      "level": 5,
       "seed": 5408,
       "assist": "standard",
       "realism": "expert",
@@ -372,7 +372,7 @@
     },
     {
       "mission": "convoy",
-      "level": 4,
+      "level": 5,
       "seed": 5501,
       "assist": "standard",
       "realism": "realistic",
@@ -381,7 +381,7 @@
     },
     {
       "mission": "convoy",
-      "level": 4,
+      "level": 5,
       "seed": 5502,
       "assist": "standard",
       "realism": "realistic",
@@ -390,7 +390,7 @@
     },
     {
       "mission": "convoy",
-      "level": 4,
+      "level": 5,
       "seed": 5503,
       "assist": "standard",
       "realism": "realistic",
@@ -399,7 +399,7 @@
     },
     {
       "mission": "convoy",
-      "level": 4,
+      "level": 5,
       "seed": 5504,
       "assist": "standard",
       "realism": "realistic",
@@ -408,7 +408,7 @@
     },
     {
       "mission": "convoy",
-      "level": 4,
+      "level": 5,
       "seed": 5512,
       "assist": "standard",
       "realism": "realistic",
@@ -417,7 +417,7 @@
     },
     {
       "mission": "convoy",
-      "level": 4,
+      "level": 5,
       "seed": 5506,
       "assist": "standard",
       "realism": "realistic",
@@ -426,7 +426,7 @@
     },
     {
       "mission": "convoy",
-      "level": 4,
+      "level": 5,
       "seed": 5507,
       "assist": "standard",
       "realism": "realistic",
@@ -435,7 +435,7 @@
     },
     {
       "mission": "convoy",
-      "level": 4,
+      "level": 5,
       "seed": 5508,
       "assist": "standard",
       "realism": "realistic",

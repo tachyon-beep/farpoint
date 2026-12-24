@@ -67,7 +67,11 @@ export class Pilot {
       const log = r.events.join('\n');
       if (/\] (autopilot_done|program_done|landed|splashdown):/.test(log)) return r;
       const gone = typeof r.vessel === 'string';
-      if (gone || /\] (crew_lost|autopilot_failed|node_missed|mission_failed):/.test(log) || /power_out/.test(r.reason))
+      if (
+        gone ||
+        /\] (crew_lost|autopilot_failed|node_missed|mission_failed):/.test(log) ||
+        (/power_out/.test(r.reason) && /uncontrollable/.test(log))
+      )
         throw new Error(`${r.reason}: ${r.events.slice(-2).join(' | ')}`);
       if (/elapsed/.test(r.reason)) break;
       left -= r.elapsed;

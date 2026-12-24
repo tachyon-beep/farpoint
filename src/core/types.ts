@@ -108,6 +108,7 @@ export interface Vessel extends Craft {
   throttle: number;
   att: Attitude | null;
   settled: boolean;
+  /** Crewed vessel without electric charge, already reported. */ flat?: boolean;
   rcs: boolean;
   /** Remaining RCS translation, vessel frame, m/s. */ push: V3 | null;
   target: { kind: 'vessel' | 'body'; id: string; port?: string } | null;

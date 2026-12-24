@@ -219,3 +219,18 @@ test('two vessels cannot stand in the same place', () => {
   );
   assert.match(s.call('get_events', {}).text, /came down on/);
 });
+
+test('a crewed ship that runs flat raises the alarm once', () => {
+  const s = open('stricken', { realism: 'expert' }),
+    v = s.sim.u.vessels[0];
+  for (const p of v.parts) {
+    if (p.res.ec !== undefined) p.res.ec = 0;
+    if (p.def.startsWith('solar')) p.res = { ...p.res };
+  }
+  v.parts = v.parts.filter((p) => !p.def.startsWith('solar'));
+  v.rev++;
+  s.sim.touch(v);
+  const seen: string[] = [];
+  for (let i = 0; i < 6; i++) seen.push(...ok(s, 'advance', { seconds: 300 }).events);
+  assert.equal(seen.filter((e) => e.includes('power_out')).length, 1, seen.join('\n'));
+});

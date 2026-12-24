@@ -63,7 +63,18 @@ export function power(sim: Sim, v: Vessel, dt: number): void {
   else draw(v, 'ec', -net);
   const weak = worst(v, 'weak_battery');
   if (weak !== null) draw(v, 'ec', (total(v, 'ec') - holds(weak) * capacity(v, 'ec')) * (1 - Math.exp(-dt / 1500)));
-  const dead = !crewOf(v).length && total(v, 'ec') < 0.01;
+  const flat = total(v, 'ec') < 0.01,
+    dead = !crewOf(v).length && flat;
+  // A crewed vessel stays under control, but its wheels stop; stranded people have none to begin with.
+  if (crewOf(v).length && flat !== !!v.flat && crewOf(v).some((n) => !u.crew[n].guest)) {
+    if (flat) {
+      v.flat = true;
+      sim.event(v, 'power_out', `${v.name} ran out of electric charge: reaction wheels and instruments that need it have stopped.`, true);
+    } else {
+      delete v.flat;
+      sim.event(v, 'power_restored', `${v.name} has power again.`);
+    }
+  }
   if (dead !== v.dead) {
     v.dead = dead;
     if (dead) {
