@@ -28,10 +28,10 @@ Tools above the mission assist level SHALL be refused.
 - **THEN** the call is refused
 
 ### Requirement: Team sessions
-Multiple HTTP clients SHALL share one mission with names, roles and a message log.
+Multiple HTTP clients SHALL share one mission with names, roles and a message log. In a divided session each client SHALL see only what its role holds.
 
 #### Scenario: Two agents
-- **WHEN** two clients connect to one server
+- **WHEN** two clients connect to one server in an ordinary team session
 - **THEN** both see the same vessels and each other's messages
 
 #### Scenario: Role limits
@@ -65,3 +65,17 @@ Callers SHALL be able to request a rendered map or vehicle drawing as an image.
 #### Scenario: Map
 - **WHEN** a map is requested
 - **THEN** a PNG image of orbits and positions is returned
+
+### Requirement: Unreachable objectives
+Objectives SHALL be able to declare conditions that rule them out, and the simulator SHALL say when such a condition occurs. It makes no claim about objectives that are merely unlikely.
+
+#### Scenario: Crew lost
+- **WHEN** a crew member dies in a mission that requires everyone home
+- **THEN** an event and later briefings mark that objective as unreachable with the reason
+
+### Requirement: Design errors
+Every malformed design SHALL be answered with a message naming the part at fault.
+
+#### Scenario: Two parts on one joint
+- **WHEN** two parts are attached to the same end of a third
+- **THEN** the reply names both parts and the occupied joint

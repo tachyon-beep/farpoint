@@ -17,7 +17,7 @@ The simulator SHALL provide a star with planets and moons having gravity, rotati
 The simulator SHALL derive orbital phases of bodies from the mission seed.
 
 #### Scenario: Different seeds
-- **WHEN** two missions start with different seeds
+- **WHEN** two missions in the standard world start with different seeds
 - **THEN** planet positions differ while masses and radii are identical
 
 #### Scenario: Same seed
@@ -44,3 +44,10 @@ The predictor SHALL return successive conic patches including planned nodes, and
 #### Scenario: Moon encounter
 - **WHEN** a predicted patch enters a moon SOI
 - **THEN** the flown vessel enters that SOI within 1 s of the prediction
+
+### Requirement: Shifted worlds
+A mission SHALL be able to run in a shifted world, in which bodies other than the home planet differ in mass and orbit within stated limits fixed by the seed, and all reference figures shown SHALL match that world.
+
+#### Scenario: Guide figures
+- **WHEN** the navigation guide is read in a shifted world
+- **THEN** its transfer figures agree with the planner in that world to within 5%
