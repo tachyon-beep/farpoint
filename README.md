@@ -6,6 +6,8 @@
 
 _Recorded benchmark flights by language models, drawn by the browser viewer._
 
+**[Watch six flights in your browser](https://tachyon-beep.github.io/farpoint/)**, in 3D, with nothing to install.
+
 ## The result
 
 Two models flew the same 48 held-out scenarios. The stronger one won by **44.8 points (95% interval 33.5 to 56.1)**. Simulator and scenarios were committed before the run; the written protocol was finished before it too, but by a mishap committed only 52 minutes after the start.
@@ -16,7 +18,7 @@ Two models flew the same 48 held-out scenarios. The stronger one won by **44.8 p
 
 ## Watch the flights
 
-Clone the repository and open [`docs/index.html`](docs/index.html) in a browser. No server, no install, no key. Each page holds a whole flight in 3D that you can play, scrub and look around in.
+Open the **[flight gallery](https://tachyon-beep.github.io/farpoint/)**. Each page holds a whole flight in 3D that you can play, scrub and look around in. It also works offline: clone the repository and open `docs/index.html`.
 
 | Flight                                     | What happens                                                                                                                                |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |

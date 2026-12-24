@@ -103,6 +103,11 @@ export function page(r: Recording): string {
     // A closing tag inside a string would end the script early.
     code = read('dist/main.js').replaceAll('</script', '<\\/script');
   return read('index.html')
+    .replace('<body>', '<body class="watching">')
+    .replace(
+      /<div id="notice" hidden>\s*<div id="notice-text"><\/div>\s*<button id="notice-launch"/,
+      () => '<div id="notice" role="status"><div id="notice-text">Loading flight…</div><button id="notice-launch" hidden',
+    )
     .replace(/<title>.*<\/title>/, () => `<title>${title}</title>`)
     .replace(
       /<script type="module" src="[^"]*"><\/script>/,

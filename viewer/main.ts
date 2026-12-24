@@ -278,11 +278,11 @@ let film = false;
 /** Shows whether the server answers, and as what it takes this viewer. */
 function syncAccess(waited: boolean): void {
   document.body.classList.toggle('watching', watching() || !!store.refused);
-  $('referee').hidden = !store.state?.referee && !recorded;
+  $('referee').hidden = recorded ? !film : !store.state?.referee;
   if (film) store.showAt(play.t);
   $('refused').hidden = !store.refused;
   $('refused-text').textContent = store.refused ?? '';
-  $('net').hidden = store.online || !!store.refused || !waited;
+  $('net').hidden = !!recorded || store.online || !!store.refused || !waited;
 }
 
 let focusKey = '';
@@ -645,7 +645,8 @@ function frame(now: number): void {
   const dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
   last = now;
   syncAccess(now > 3000);
-  if (!store.ready || !store.state) return;
+  // Until a recorded flight is loaded its page says so.
+  if (!store.ready || !store.state || (recorded && !film)) return;
   if (renderer) adapt(dt);
   holdThrottle(dt);
   play.steady = pilot.running;
