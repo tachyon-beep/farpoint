@@ -7,6 +7,8 @@ import type { Sim } from './sim.ts';
 import type { Universe, Vessel, VPart } from './types.ts';
 import { crewOf, def, draw, massProps, topo, total } from './vessel.ts';
 import { destroy } from './structure.ts';
+import { AFFECTED } from './instruments.ts';
+import { type Cause, causesFor, has, inflict, isCause, jetLoss, kindOf, leakRate, nextTurn, NOTICE } from './faults.ts';
 
 // ---- Part failures -----------------------------------------------------------------
 
@@ -38,6 +40,16 @@ export function assignFates(u: Universe, v: Vessel, grade: Grade): void {
     if (u.realism.engines && def(p).engine) p.gain = 1 + (h('gain') - 0.5) * 0.03;
     if (!u.realism.failures) continue;
     const r = risk(p);
+    if (u.realism.hidden) {
+      const causes = causesFor(def(p));
+      if (!causes.length || h('fail') >= (r?.p ?? 0.04) * GRADES[grade].risk) continue;
+      const fault = causes[Math.floor(h('kind') * causes.length)];
+      p.fate =
+        kindOf(fault).symptom === 'thrust'
+          ? { fault, burn: 3 + 160 * h('when') ** 1.5 }
+          : { fault, ut: u.ut + 200 + 30 * DAY * h('when') ** 3 };
+      continue;
+    }
     if (!r || h('fail') >= r.p * GRADES[grade].risk) continue;
     if (r.burn) p.fate = { fault: h('kind') < 0.5 ? 'shutdown' : 'low thrust', burn: 3 + 160 * h('when') ** 1.5 };
     else p.fate = { fault: r.fault, ut: u.ut + 200 + 30 * DAY * h('when') ** 3 };
@@ -65,7 +77,11 @@ const SYMPTOM: Record<Fault, string> = {
   jammed: 'is jammed',
   'no ignitions left': 'did not light: no ignitions left',
 };
-export function strike(sim: Sim, v: Vessel, p: VPart, fault: Fault): void {
+export function strike(sim: Sim, v: Vessel, p: VPart, fault: Fault | Cause): void {
+  if (isCause(fault)) {
+    inflict(sim.u, v, p, fault);
+    return;
+  }
   p.fate = undefined;
   p.fault = fault;
   v.rev++;
@@ -73,8 +89,22 @@ export function strike(sim: Sim, v: Vessel, p: VPart, fault: Fault): void {
   // A leak shows only in the propellant figures until it is large.
   if (fault !== 'leak') sim.event(v, 'anomaly', `${v.name}: ${p.id} (${def(p).name}) ${SYMPTOM[fault]}.`, true);
 }
+/** Reports that readings deviate, without saying why. */
+function notice(sim: Sim, v: Vessel, p: VPart): void {
+  p.ail!.told = true;
+  sim.event(v, 'anomaly', `${v.name}: readings differ from what was expected: ${AFFECTED[kindOf(p.ail!.cause).symptom](p)}.`, true);
+}
+/** Development of hidden faults over a slow update. */
+function ailTick(sim: Sim, v: Vessel, p: VPart, dt: number): void {
+  const a = p.ail!;
+  a.grown = Math.min(1, a.grown + dt / 3600);
+  if (a.cause === 'tank_leak') p.res.methalox = Math.max(0, p.res.methalox! - p.cap.methalox! * leakRate(a) * dt);
+  if (a.cause === 'stuck_jet') draw(v, 'mono', jetLoss(a) * dt);
+  if (!a.told && kindOf(a.cause).symptom !== 'thrust' && sim.u.ut >= a.since + NOTICE - 1e-6) notice(sim, v, p);
+}
 export function faultTick(sim: Sim, v: Vessel, dt: number): void {
   for (const p of v.parts) {
+    if (p.ail) ailTick(sim, v, p, dt);
     if (p.fault === 'leak' && p.res.methalox) {
       p.res.methalox = Math.max(0, p.res.methalox - p.cap.methalox! * 4e-5 * dt);
       if (p.res.methalox < p.cap.methalox! * 0.75 && !p.told) {
@@ -87,16 +117,23 @@ export function faultTick(sim: Sim, v: Vessel, dt: number): void {
   }
 }
 export function burnFate(sim: Sim, v: Vessel): void {
-  for (const e of topo(v).engines) if (e.fate?.burn !== undefined && (e.burn ?? 0) >= e.fate.burn) strike(sim, v, e, e.fate.fault);
+  for (const e of topo(v).engines) {
+    if (e.fate?.burn !== undefined && (e.burn ?? 0) >= e.fate.burn) strike(sim, v, e, e.fate.fault);
+    // An engine shows its trouble after two seconds of running.
+    if (e.ail && !e.ail.told && kindOf(e.ail.cause).symptom === 'thrust' && (e.burn ?? 0) >= e.ail.mark! + 2) notice(sim, v, e);
+  }
 }
-/** Seconds until the next scheduled failure, so coasts stop exactly there. */
-export const fateTime = (v: Vessel): number => v.parts.reduce((t, p) => Math.min(t, p.fate?.ut ?? Infinity), Infinity);
+/** Time of the next scheduled failure or change in a hidden fault, so coasts stop exactly there. */
+export const fateTime = (v: Vessel, ut: number): number => v.parts.reduce((t, p) => Math.min(t, p.fate?.ut ?? Infinity), nextTurn(v, ut));
+/** What may be called by name: announced failures and confirmed causes. */
+export const label = (p: VPart): Fault | Cause | undefined =>
+  (p.fault !== 'leak' || p.told ? p.fault : undefined) ?? (p.ail?.found ? p.ail.cause : undefined);
 
 const REMOTE = new Set<Fault>(['dead', 'jammed']);
 /** One remote power cycle per fault; works about a third of the time. */
 export function resetPart(sim: Sim, v: Vessel, p: VPart): string {
   if (!p.fault || (p.fault === 'leak' && !p.told)) return `${p.id} reports no fault.`;
-  if (!REMOTE.has(p.fault)) return `${p.id}: a power cycle cannot fix '${p.fault}'.`;
+  if (!REMOTE.has(p.fault as Fault)) return `${p.id}: a power cycle cannot fix '${p.fault}'.`;
   if (p.tries) return `${p.id}: already power cycled without effect.`;
   p.tries = 1;
   if (hash01(sim.u.sys.seed, `reset/${p.key}`) > 0.35)
@@ -108,15 +145,45 @@ export function resetPart(sim: Sim, v: Vessel, p: VPart): string {
   sim.event(v, 'repaired', `${v.name}: ${p.id} is working again after a power cycle.`);
   return `${p.id}: back in operation.`;
 }
+function unskilled(sim: Sim, name: string, p: VPart): string | null {
+  const { role } = sim.u.crew[name],
+    key = `${name}>${p.key}`;
+  if (role === 'engineer') return null;
+  if (sim.u.flags['tried:' + key]) return `${name} has already tried and failed; an engineer is needed.`;
+  sim.u.flags['tried:' + key] = sim.u.ut;
+  return hash01(sim.u.sys.seed, key) > 0.4 ? `${name} (${role}) could not repair ${p.id}. An engineer always succeeds.` : null;
+}
+/** Removes the fault if it is the suspected one. The refusal is the same for a healthy part and for another fault. */
+function cure(sim: Sim, v: Vessel, p: VPart, suspect: string, how: string): string {
+  if (p.fault !== suspect && !(p.ail && has(p, suspect as Cause)))
+    return `${how} on ${p.id} for ${suspect} changed nothing. The symptoms persist.`;
+  if (p.fault === suspect) {
+    p.fault = undefined;
+    p.told = undefined;
+    p.starts = 0;
+  } else p.ail = undefined;
+  p.tries = undefined;
+  v.rev++;
+  sim.touch(v);
+  sim.event(v, 'repaired', `${v.name}: ${how.toLowerCase()} on ${p.id} succeeded; its readings are normal again.`);
+  return `${p.id}: ${suspect} is cured.`;
+}
+/** Expert realism: one power cycle per part, for a stated suspicion. */
+export function resetFor(sim: Sim, v: Vessel, p: VPart, suspect: string): string {
+  if (p.tries) return `${p.id}: already power cycled without effect.`;
+  p.tries = 1;
+  // Named electrical failures keep their chance.
+  if (!isCause(suspect) && hash01(sim.u.sys.seed, `reset/${p.key}`) > 0.35)
+    return `${p.id}: power cycle had no effect. Only a crew member on EVA can repair it.`;
+  return cure(sim, v, p, suspect, 'Power cycle');
+}
+/** Expert realism: outside work for a stated suspicion. */
+export const repairFor = (sim: Sim, name: string, v: Vessel, p: VPart, suspect: string): string =>
+  unskilled(sim, name, p) ?? cure(sim, v, p, suspect, 'Repair');
 export function repairPart(sim: Sim, name: string, v: Vessel, p: VPart): string {
-  const c = sim.u.crew[name];
   if (!p.fault || (p.fault === 'leak' && !p.told)) return `${p.id} has no known fault.`;
-  const key = `${name}>${p.key}`;
-  if (c.role !== 'engineer') {
-    if (sim.u.flags['tried:' + key]) return `${name} has already tried and failed; an engineer is needed.`;
-    sim.u.flags['tried:' + key] = sim.u.ut;
-    if (hash01(sim.u.sys.seed, key) > 0.4) return `${name} (${c.role}) could not repair ${p.id}. An engineer always succeeds.`;
-  }
+  const no = unskilled(sim, name, p);
+  if (no) return no;
   p.fault = undefined;
   p.tries = undefined;
   p.told = undefined;
@@ -172,7 +239,7 @@ export function loads(sim: Sim, v: Vessel, q: number, angle: number, g: number, 
 /** Supplies eaten per person per Tellus day, kg. */
 export const RATION = 2.5;
 export const recycling = (v: Vessel): number =>
-  total(v, 'ec') > 1 ? Math.max(0, ...v.parts.map((p) => (p.fault ? 0 : (def(p).recycle ?? 0)))) : 0;
+  total(v, 'ec') > 1 ? Math.max(0, ...v.parts.map((p) => (p.fault || has(p, 'dead_unit') ? 0 : (def(p).recycle ?? 0)))) : 0;
 /** Kilograms of supplies used per second. */
 export const appetite = (v: Vessel): number => (crewOf(v).length * RATION * (1 - recycling(v))) / DAY;
 

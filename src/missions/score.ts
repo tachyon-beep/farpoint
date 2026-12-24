@@ -6,7 +6,9 @@ import { missionOf } from './registry.ts';
 
 export const realismName = (r: Realism): string =>
   Object.values(r).every(Boolean)
-    ? 'realistic'
+    ? r.hidden
+      ? 'expert'
+      : 'realistic'
     : Object.values(r).some(Boolean)
       ? `classic with ${Object.entries(r)
           .filter((e) => e[1])
@@ -169,7 +171,7 @@ export function report(s: Sim): Report {
     seed: m.seed,
     finished: m.finished,
     score,
-    adjustedScore: Math.round(score * TRUST[m.assist] * (realismName(s.u.realism) === 'realistic' ? 1.15 : 1) * 10) / 10,
+    adjustedScore: Math.round(score * TRUST[m.assist] * (['realistic', 'expert'].includes(realismName(s.u.realism)) ? 1.15 : 1) * 10) / 10,
     objectives,
     objectivePoints: pts,
     efficiency: { cost: +cost.toFixed(3), time: +time.toFixed(3) },

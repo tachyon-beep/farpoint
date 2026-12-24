@@ -7,6 +7,8 @@ import { altitude, bodyOf } from './telemetry.ts';
 import type { Sim } from './sim.ts';
 import { DAY, blind, activeFlare, dustFactor } from './environment.ts';
 import { fit, plasma } from './hazards.ts';
+import { gainLoss, has, holds, parasite, silent, worst } from './faults.ts';
+import { shown } from './instruments.ts';
 
 // ---- Power -------------------------------------------------------------------
 
@@ -29,7 +31,8 @@ export function powerRates(u: Universe, v: Vessel, dt = 0): { gen: number; use: 
     use = 0.01 * crewOf(v).length;
   for (const p of v.parts) {
     const d = def(p);
-    if (p.fault) continue;
+    if (p.ail) use += parasite(p.ail);
+    if (p.fault || has(p, 'jammed_panel') || has(p, 'dead_unit')) continue;
     if (d.solar && (!d.deploys || p.dep)) gen += d.solar * sun;
     if (d.recycle && u.realism.lifeSupport && crewOf(v).length) use += 1.2;
     if (d.gen && !d.gen.fuel) gen += d.gen.ec;
@@ -58,6 +61,8 @@ export function power(sim: Sim, v: Vessel, dt: number): void {
   const net = (gen - use) * dt;
   if (net > 0) store(v, 'ec', net);
   else draw(v, 'ec', -net);
+  const weak = worst(v, 'weak_battery');
+  if (weak !== null) draw(v, 'ec', (total(v, 'ec') - holds(weak) * capacity(v, 'ec')) * (1 - Math.exp(-dt / 1500)));
   const dead = !crewOf(v).length && total(v, 'ec') < 0.01;
   if (dead !== v.dead) {
     v.dead = dead;
@@ -78,10 +83,17 @@ const antennaPower = (v: Vessel, relay: boolean): number => {
   let best = relay ? 0 : INTERNAL;
   for (const p of v.parts) {
     const a = def(p).antenna;
-    if (a && !p.fault && (!def(p).deploys || p.dep) && (!relay || a.relay)) best = Math.max(best, a.power);
+    if (a && !p.fault && (!def(p).deploys || p.dep) && (!relay || a.relay))
+      best = Math.max(best, p.ail ? a.power * gainLoss(p.ail) : a.power);
   }
   return best;
 };
+/** Range the direct link to the home planet could span over the present distance, dB. */
+export function linkMargin(u: Universe, v: Vessel): number {
+  const d = len(sub(add(bodyAbs(u.sys, v.body, u.ut).r, v.r), bodyAbs(u.sys, u.sys.home, u.ut).r)),
+    R = Math.sqrt(antennaPower(v, false) * GROUND) * (activeFlare(u) ? 0.5 : 1);
+  return 20 * Math.log10(R / d);
+}
 const rateOf = (v: Vessel): number =>
   v.parts.reduce((r, p) => {
     const a = def(p).antenna;
@@ -112,7 +124,7 @@ export function comms(sim: Sim): void {
     queue: number[] = [];
   craft.forEach((v, i) => {
     const R = Math.sqrt(antennaPower(v, false) * GROUND) * fade;
-    if (plasma(u, v) || v.dead) return;
+    if (plasma(u, v) || v.dead || silent(v, u.ut)) return;
     if (len(sub(at[i], home)) < R && clear(at[i], home, u.sys.home)) {
       how[i] = 'direct';
       if (!v.dead && antennaPower(v, true)) queue.push(i);
@@ -127,6 +139,7 @@ export function comms(sim: Sim): void {
         len(sub(at[i], at[k])) > Math.sqrt(antennaPower(v, false) * pw) * fade ||
         plasma(u, v) ||
         v.dead ||
+        silent(v, u.ut) ||
         !clear(at[i], at[k])
       )
         return;
@@ -313,6 +326,7 @@ export function sample(sim: Sim, v: Vessel, exp: string, holder: VPart): string 
     sit = situation(u, v);
   if (!e.where.includes(sit)) return `${e.name}: does not work in situation '${sit}' (works in ${e.where.join(', ')}).`;
   if (holder.fault) return `${e.name}: ${holder.id} has failed.`;
+  if (has(holder, 'dead_unit')) return `${e.name}: ${holder.id} gave no reading.`;
   if (exp === 'survey' && (!b.surface || !(orbitInfo(b.mu, v.r, v.v).inc > 1.04 && orbitInfo(b.mu, v.r, v.v).inc < 2.1)))
     return `${e.name}: needs a landable body and an orbit inclined 60 to 120 degrees.`;
   if (e.air && !b.atm) return `${e.name}: ${b.name} has no atmosphere.`;
@@ -359,7 +373,7 @@ export function transmit(sim: Sim, v: Vessel): string {
     for (const d of p.data) {
       const e = EXPERIMENTS[d.exp];
       if (total(v, 'ec') < e.ec) {
-        lines.push(`${d.title}: needs ${e.ec} ec, only ${total(v, 'ec').toFixed(0)} aboard. Kept.`);
+        lines.push(`${d.title}: needs ${e.ec} ec, only ${total(shown(v), 'ec').toFixed(0)} aboard. Kept.`);
         keep.push(d);
         continue;
       }

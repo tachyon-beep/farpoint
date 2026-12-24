@@ -13,7 +13,6 @@ import {
   altitude,
   axes,
   bodyOf,
-  noseOf,
   orbitFrame,
   orbitOf,
   portPose,
@@ -24,6 +23,7 @@ import {
   VARS,
 } from './telemetry.ts';
 import type { Sim } from './sim.ts';
+import { shown, sight } from './instruments.ts';
 import { fireStage, separate } from './structure.ts';
 import { planIntercept, closestApproach } from './planner.ts';
 import { runAll } from './operations.ts';
@@ -56,7 +56,7 @@ export function nodeVector(
 
 /** Seconds of full-throttle burn for dv with staging, and whether enough is aboard. */
 export function burnTime(v: Vessel, dv: number): { t: number; ok: boolean; available: number } {
-  const st = analyse(v, true),
+  const st = analyse(shown(v), true),
     available = st.reduce((s, x) => s + x.dvVac, 0);
   let t = 0,
     left = dv;
@@ -74,9 +74,13 @@ export function burnTime(v: Vessel, dv: number): { t: number; ok: boolean; avail
   return { t, ok: false, available };
 }
 
-/** True when spent engines or empty drop tanks should be discarded and a later stage has an engine. */
+/**
+ * True when spent engines or empty drop tanks should be discarded and a later stage has an engine.
+ * An engine is out when its chamber pressure is gone; tanks are judged by their gauges.
+ */
 export function shouldStage(v: Vessel): boolean {
-  const t = topo(v);
+  const t = topo(v),
+    m = shown(v);
   if (
     !v.stages.length ||
     !v.stages.some((s) =>
@@ -104,7 +108,8 @@ export function shouldStage(v: Vessel): boolean {
     return true;
   if (firing.length) return false;
   if (gone.some((p) => lit.includes(p))) return true;
-  const tanks = gone.filter((p) => p.cap.methalox);
+  const drop = new Set(gone.map((p) => p.id)),
+    tanks = m.parts.filter((p) => p.cap.methalox && drop.has(p.id));
   return v.fuelLines.length > 0 && tanks.length > 0 && tanks.every((p) => (p.res.methalox ?? 0) < 1e-6);
 }
 function autoStage(sim: Sim, v: Vessel): void {
@@ -264,9 +269,9 @@ function runProgram(sim: Sim, v: Vessel): void {
           v,
           ph.attitude,
           ph.attitude === 'hold'
-            ? { vec: v.att?.mode === 'hold' ? v.att.vec : noseOf(v) }
+            ? { vec: v.att?.mode === 'hold' ? v.att.vec : sight(v) }
             : ph.attitude === 'node'
-              ? { vec: v.att?.mode === 'node' && !fresh ? v.att.vec : (nodeAim(u, v) ?? noseOf(v)) }
+              ? { vec: v.att?.mode === 'node' && !fresh ? v.att.vec : (nodeAim(u, v) ?? sight(v)) }
               : {},
         );
       else if (ph.pitch !== undefined || ph.heading !== undefined) {
@@ -322,7 +327,8 @@ function runBurn(sim: Sim, v: Vessel, ap: Autopilot): number {
     return 0;
   }
   const dir = norm(rem),
-    nose = noseOf(v),
+    nose = sight(v),
+    m = shown(v),
     fine = Math.min(d.total * 0.02, 1.5);
   if (left < 0.04 || (d.lit && dot(rem, v.att?.vec ?? dir) <= 0)) {
     v.throttle = 0;
@@ -337,7 +343,9 @@ function runBurn(sim: Sim, v: Vessel, ap: Autopilot): number {
     }
     return 0;
   }
-  const max = netThrust(burns(v, 1, air(bodyOf(u, v), altitude(u, v)).p / 101325));
+  const atm = air(bodyOf(u, v), altitude(u, v)).p / 101325,
+    // Without chamber pressure there is no thrust, whatever the gauges promise.
+    max = m === v || burns(v, 1, atm).length ? netThrust(burns(m, 1, atm)) : 0;
   if (max <= 0) {
     v.throttle = 1;
     const stages = v.stages.length;
@@ -356,7 +364,7 @@ function runBurn(sim: Sim, v: Vessel, ap: Autopilot): number {
   if (ap.autoStage) autoStage(sim, v);
   d.lit = 1;
   d.thrust = u.ut;
-  v.throttle = clamp(left / ((max / massProps(v).m) * 0.6), 0.005, 1);
+  v.throttle = clamp(left / ((max / massProps(m).m) * 0.6), 0.005, 1);
   return 0;
 }
 
@@ -432,6 +440,7 @@ function runAutopilot(sim: Sim, v: Vessel): void {
 
 function ascent(sim: Sim, v: Vessel, ap: Autopilot): void {
   const u = sim.u,
+    m = shown(v),
     b = bodyOf(u, v),
     d = ap.data,
     alt = altitude(u, v),
@@ -478,7 +487,8 @@ function ascent(sim: Sim, v: Vessel, ap: Autopilot): void {
       v.att.pitch = aim.pitch;
       v.att.heading = aim.heading;
     } else setAttitude(v, 'pitch_heading', aim);
-    const maxA = netThrust(burns(v, 1, air(b, alt).p / 101325)) / massProps(v).m;
+    const atm = air(b, alt).p / 101325,
+      maxA = m === v || burns(v, 1, atm).length ? netThrust(burns(m, 1, atm)) / massProps(m).m : 0;
     let thr = top && alt < top * 0.5 && maxA > 0 ? clamp((2.1 * g) / maxA, 0.2, 1) : 1;
     // Climb and ease off before anything burns through.
     const hot = v.parts.reduce((m, p) => Math.max(m, p.temp / def(p).maxTemp), 0);
@@ -546,6 +556,7 @@ function pulse(v: Vessel, want: number): number {
 
 function land(sim: Sim, v: Vessel, ap: Autopilot): void {
   const u = sim.u,
+    m = shown(v),
     b = bodyOf(u, v),
     d = ap.data,
     up = norm(v.r),
@@ -573,7 +584,7 @@ function land(sim: Sim, v: Vessel, ap: Autopilot): void {
           if (!hit) continue;
           const lead = top
             ? 0
-            : (len(s.v) ** 2 / (2 * Math.max(1, netThrust(burns(v, 1, 0)) / massProps(v).m)) / b.radius) * (180 / Math.PI) * 0.5;
+            : (len(s.v) ** 2 / (2 * Math.max(1, netThrust(burns(m, 1, 0)) / massProps(m).m)) / b.radius) * (180 / Math.PI) * 0.5;
           const dl = Math.abs(((hit.lon - lead - d.lon + 540) % 360) - 180) * Math.cos((d.lat * Math.PI) / 180),
             e = Math.hypot(dl, hit.lat - d.lat);
           if (e < best) {
@@ -593,7 +604,8 @@ function land(sim: Sim, v: Vessel, ap: Autopilot): void {
     if (!s) return;
     ap.phase = 'coast';
   }
-  const power = netThrust(burns(v, 1, air(b, alt).p / 101325)) / massProps(v).m,
+  const atm = air(b, alt).p / 101325,
+    power = m === v || burns(v, 1, atm).length ? netThrust(burns(m, 1, atm)) / massProps(m).m : 0,
     g = b.mu / dot(v.r, v.r);
   if (top) {
     if (alt < top)
@@ -627,7 +639,7 @@ function land(sim: Sim, v: Vessel, ap: Autopilot): void {
   if (ap.phase === 'brake') {
     setAttitude(v, 'surface_retrograde');
     const margin = stopAgl(u, v);
-    v.throttle = v.settled || dot(noseOf(v), s) < -0.95 * speed ? pulse(v, clamp(1 - (margin - 80) / (60 + 0.12 * h), 0, 1)) : 0;
+    v.throttle = v.settled || dot(sight(v), s) < -0.95 * speed ? pulse(v, clamp(1 - (margin - 80) / (60 + 0.12 * h), 0, 1)) : 0;
     if (ap.autoStage) autoStage(sim, v);
     if (speed < 5 || h < 25) ap.phase = 'final';
     return;
@@ -716,7 +728,8 @@ function docking(sim: Sim, v: Vessel, ap: Autopilot): void {
   v.rcs = true;
   setAttitude(v, 'hold', { vec: v.att?.mode === 'hold' && ap.data.aim ? v.att.vec : scale(theirs.axis, -portSide(v, mine.id)) });
   ap.data.aim = 1;
-  const me = portPose(v, mine.id)!,
+  const seen = shown(v),
+    me = portPose(seen, mine.id)!,
     d = sub(theirs.r, me.r),
     a = theirs.axis,
     s = -dot(d, a),
@@ -740,7 +753,7 @@ function docking(sim: Sim, v: Vessel, ap: Autopilot): void {
   else if (!v.settled && s < 6) want = [0, 0, 0];
   else want = add(scale(a, -clamp(0.05 * s, 0.25, 1.2)), scale(lat, 0.12));
   const e = sub(want, rel);
-  v.push = len(e) > 0.012 ? qrot(qconj(v.q), e) : null;
+  v.push = len(e) > 0.012 ? qrot(qconj(seen.q), e) : null;
   if (len(e) > 0.012 && !v.parts.some((p) => def(p).rcs)) return finish(sim, v, 'No RCS thrusters aboard.', false);
   if (v.parts.reduce((x, p) => x + (p.res.mono ?? 0), 0) < 0.5) return finish(sim, v, 'Out of monopropellant.', false);
   if (u.ut - (ap.data.t0 ??= u.ut) > 3000) finish(sim, v, 'Timed out.', false);

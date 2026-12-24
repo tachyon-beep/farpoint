@@ -5,6 +5,8 @@ import { ACTIONS } from '../core/program.ts';
 import { FUNCTIONS } from '../core/expr.ts';
 import { MODES, VARS } from '../core/telemetry.ts';
 import { EXPERIMENTS } from '../core/operations.ts';
+import { CAUSES, kindOf, KITS, type Cause } from '../core/faults.ts';
+import { CHANNELS, INSPECTION, REPAIR, TESTS } from '../core/instruments.ts';
 
 /** Reference text served by get_guide. */
 const SCIENCE = (() => {
@@ -42,9 +44,9 @@ Physics: patched conics (one gravity source at a time), staged rockets with 6-ax
 Assist levels: manual = controls, programs, node prediction. standard = also execute_node, plan_transfer, plan_maneuver, plan_rendezvous, optimize_node. full = also autopilot.
 Uncrewed vessels accept commands only with a radio link and electric charge. Uploaded programs, node burns and autopilots continue without a link.
 advance stops early on: landing, SOI change, atmosphere entry, docking, program or burn completion, failures, losses, power-out, missed nodes, mission completion. Staging, signal loss and orbit notices are only reported. Read the returned reason and events.
-A mission is classic or realistic (see get_briefing). Realistic adds failures, weather, life support, radiation, load and engine limits and signal delay: read get_guide hazards and crew.
+A mission is classic, realistic or expert (see get_briefing). Realistic adds failures, weather, life support, radiation, load and engine limits and signal delay: read get_guide hazards and crew. Expert also hides what has failed: read get_guide diagnosis.
 simulate rehearses up to 12 tool calls on a copy, 12 times per mission; random failures and flares are not included. view_image returns pictures.
-Topics: hazards, crew, campaign, overview, design, flight, programs, navigation, entry_landing, docking, comms_power, science, scoring. Crew movement is under docking.`,
+Topics: hazards, diagnosis, crew, campaign, overview, design, flight, programs, navigation, entry_landing, docking, comms_power, science, scoring. Crew movement is under docking.`,
   design: () => `DESIGN FORMAT (JSON object):
 {"name":"Demo","parts":[
  {"id":"pod","part":"pod-1"},                                  first part is the root
@@ -138,17 +140,33 @@ Experiments (carried by): ${Object.entries(EXPERIMENTS)
       )
       .join('; ')}.
 Instruments run with science {action:'run'}. crew_report, eva_report and sample are made by crew with the crew tool. Transmit with science {action:'transmit'}; full value needs recovery on Tellus.`,
-  hazards: () => `HAZARDS apply when realism is 'realistic', or when a mission forces some of them (get_briefing shows which).
+  hazards: () => `HAZARDS apply when realism is 'realistic' or 'expert', or when a mission forces some of them (get_briefing shows which).
 FAILURES: engines may shut down or drop to 60% thrust during a burn; antennas, panels, wheels, instruments and parachutes may fail with time; tanks may leak (watch the propellant figures). An 'anomaly' event stops advance. check_design estimates reliability. Rehearsals and predict_landing leave failures out. Mitigate with redundancy, launch {quality:'high'} (+40% cost, about a third of the risk), part_action reset (one try, about 1 in 3, for electrical parts) or EVA repair.
 WEATHER: winds change over hours, with a jet near 11 km that can exceed 60 m/s. get_environment forecasts 8 hours; waiting on the pad is free. Wind adds angle of attack and pushes parachutes sideways.
 LOADS: slender vehicles break when dynamic pressure x angle of attack exceeds load_limit_kPa_deg (get_environment with vessel). Keep angle_of_attack small above 20 kPa. Above 9 g strain grows by (g-9)^2 per second: about 600 blacks out the crew for 90 s, 4000 kills. g_force is the load now. Several parachutes on a light capsule open hard: arm them one at a time.
 ENGINES: limited ignitions (list_parts {parts:["eng-loft"]} shows them), a throttle floor (any lower non-zero setting becomes the floor), 1-2% thrust scatter. On low-gravity moons the floor may exceed weight: pulse the engine or use a small one. Hydrogen boils off 0.4% per day.
 RADIO: commands to uncrewed vessels at least 1 light second away are queued and run on arrival; the reply says when, and command_received or command_failed follows. Upload programs ahead of time-critical events. Fast atmospheric entry blacks out the link.
 SOLAR FLARES: announced a day ahead; they halve radio range and irradiate crew.`,
+  diagnosis:
+    () => `EXPERT REALISM hides failures. When something goes wrong an 'anomaly' event names the readings that differ from what was expected, never the cause. Several faults look alike, and an instrument can be wrong while the machine is healthy. Status, expressions, programs, autopilots and pictures all use the same instruments, so a false reading misleads all of them; compare readings that depend on each other. Estimates (max_thrust, twr, delta-v, stop_agl) take parts for healthy until a fault is confirmed.
+CHANNELS of get_telemetry, now and for the recent past: ${Object.entries(CHANNELS)
+      .map(([k, c]) => `${k}${c.of ? ':<part>' : ''} (${c.text})`)
+      .join('; ')}.
+FIRST SIGNS: thrust or chamber pressure below the throttle setting; tank gauges that do not match what was used; charge that falls although input covers load, or input and load that are not as planned; a vessel that turns slowly, uses power or monopropellant at rest, or points elsewhere than commanded; a weak or broken radio signal; a unit that gives no output. Engine faults show only while the engine runs.
+POSSIBLE FAULTS, by the name to use as suspect: ${(Object.keys(CAUSES) as Cause[]).map((c) => `${c} (${kindOf(c).text})`).join('; ')}.
+TESTS with run_test {test, part}, each costing time and charge per part and returning measurements beside normal ones, with up to 2% scatter: ${Object.entries(
+      TESTS,
+    )
+      .map(([k, x]) => `${k}: ${x.desc} (${x.time} s, ${x.ec} ec)`)
+      .join(
+        '; ',
+      )}; inspect: a crew member opens one part outside and names what is wrong (${INSPECTION} s, no charge). Without part, every suitable part is tested, at that many times the cost.
+REPAIR: crew {action:'repair', name, to_part, suspect} takes ${REPAIR} s and one repair kit (repair_kits in get_status; ${KITS} per crewed part unless the mission says otherwise). part_action {action:'reset', part, suspect} is free and works from afar, once per part, but only for faults in electronics: ${(Object.keys(CAUSES) as Cause[]).filter((c) => kindOf(c).reset).join(', ')}. A wrong suspicion changes nothing and uses up the kit or the attempt. Not every fault is worth curing.
+AUTOPILOTS keep flying on bad readings and may stop short, miss or run dry. Rehearsals start from the indicated state, treat undiagnosed parts as healthy and refuse tests and repairs.`,
   crew: () => `PROFESSIONS (crew roster): engineers always succeed at repairs, others about 40% and only once per part; a healthy scientist aboard adds 25% to science.
 SUPPLIES (with life support): 2.5 kg per person per day of 21549 s. Capsules carry about 4-6 days. supplies-s holds 100 kg, supplies-m 900 kg; a powered recycler cuts use by 65%. A warning comes at one day left; people die after 2 days without. No consumption while landed on Tellus.
 RADIATION (with storms): dose 4 = ill (no EVA or science), 8 = dead. A strength-4 flare gives 16 per day in open space. Protection multiplies: near Tellus below 2500 km x0.08; shelter part x0.25; attitude anti_sun with 500 kg of propellant or supplies x0.5; in a body's shadow or an atmosphere zero. The space within 40000 km of Goliath gives 4 per day.
-REPAIR: crew {action:'repair', name, to_part, to_vessel}. Works on your own vessel or one within 60 m at under 1 m/s, not while flying in air.
+REPAIR: crew {action:'repair', name, to_part, to_vessel}; in expert realism also suspect, see get_guide diagnosis. Works on your own vessel or one within 60 m at under 1 m/s, not while flying in air.
 TRANSFER: transfer_resource moves propellant, supplies or charge between parts of one vessel, docked vessels included.`,
   mining:
     () => `MINING: a drill (part drill) takes ore from the ground while landed: 0.35 kg/s x local richness, 5 ec/s. It must be switched on with part_action {action:"activate", part}; that also lowers it. Ore goes to an ore tank. A refinery (activate it too) turns up to 0.5 kg/s of ore into 90% methalox, 8 ec/s, wherever there is ore and free tank space. Running short of charge slows both.

@@ -25,7 +25,7 @@ const list = (s: string): string[] => s.split(' ');
 export const VARIABLES: Record<Area, string[]> = {
   command: [],
   flight: list(
-    'altitude agl surface_speed vertical_speed horizontal_speed flight_path_angle pitch heading latitude longitude q mach angle_of_attack g_force throttle stop_agl pointing_error gravity target_distance target_speed target_closing port_forward port_right port_up rel_forward rel_right rel_up',
+    'altitude agl surface_speed vertical_speed horizontal_speed flight_path_angle pitch heading latitude longitude q mach angle_of_attack g_force throttle stop_agl pointing_error turn_rate sun_angle gravity target_distance target_speed target_closing port_forward port_right port_up rel_forward rel_right rel_up',
   ),
   orbit: list('apoapsis periapsis eta_apoapsis eta_periapsis period eccentricity inclination orbital_speed node_eta'),
   systems: list('mass thrust max_thrust twr stage stages_left flameout methalox mono charge ablator temperature pressure faults'),
@@ -61,6 +61,7 @@ const FIELDS: Record<string, Area> = {
   power: 'systems',
   faults: 'systems',
   condition: 'systems',
+  repair_kits: 'systems',
   alert: 'systems',
   crew: 'care',
   supplies_days: 'care',
@@ -80,6 +81,7 @@ const FIELDS: Record<string, Area> = {
 const TOOLS: Record<string, Area> = {
   get_parts: 'systems',
   get_telemetry: 'systems',
+  run_test: 'systems',
   list_parts: 'systems',
   list_designs: 'systems',
   check_design: 'systems',

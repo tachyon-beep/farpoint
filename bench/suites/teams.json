@@ -1,0 +1,262 @@
+{
+  "name": "teams",
+  "about": "Three arrangements of the same held-out instances: one agent, a divided team, and one agent who switches between the divided roles. Eight instances can only show very large effects.",
+  "repeats": 1,
+  "limits": {
+    "turns": 500,
+    "toolCalls": 600,
+    "tokens": 50000000,
+    "dollars": 12,
+    "minutes": 360
+  },
+  "instances": [
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9001,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out"
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9001,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "divided",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9001,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "switching",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9002,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out"
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9002,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "divided",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9002,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "switching",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9003,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out"
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9003,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "divided",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9003,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "switching",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9004,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out"
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9004,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "divided",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 9004,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "switching",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9101,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out"
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9101,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "divided",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9101,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "switching",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9102,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out"
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9102,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "divided",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9102,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "switching",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9103,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out"
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9103,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "divided",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9103,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "switching",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9104,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out"
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9104,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "divided",
+      "team": ["pilot", "navigator", "engineer"]
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 9104,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "held-out",
+      "arrangement": "switching",
+      "team": ["pilot", "navigator", "engineer"]
+    }
+  ]
+}

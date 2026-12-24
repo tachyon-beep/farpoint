@@ -1,0 +1,230 @@
+{
+  "name": "screen",
+  "about": "Screening of six families at level 4 on development seeds.",
+  "repeats": 1,
+  "limits": {
+    "turns": 250,
+    "toolCalls": 400,
+    "tokens": 25000000,
+    "dollars": 6,
+    "minutes": 240
+  },
+  "instances": [
+    {
+      "mission": "tanker",
+      "level": 4,
+      "seed": 1001,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "tanker",
+      "level": 4,
+      "seed": 1002,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "tanker",
+      "level": 4,
+      "seed": 1003,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "tanker",
+      "level": 4,
+      "seed": 1004,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "castaways",
+      "level": 4,
+      "seed": 1101,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "castaways",
+      "level": 4,
+      "seed": 1102,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "castaways",
+      "level": 4,
+      "seed": 1103,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "castaways",
+      "level": 4,
+      "seed": 1104,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "prospector",
+      "level": 4,
+      "seed": 1201,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "prospector",
+      "level": 4,
+      "seed": 1202,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "prospector",
+      "level": 4,
+      "seed": 1203,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "prospector",
+      "level": 4,
+      "seed": 1204,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "shield",
+      "level": 4,
+      "seed": 1301,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "shield",
+      "level": 4,
+      "seed": 1302,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "shield",
+      "level": 4,
+      "seed": 1303,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "shield",
+      "level": 4,
+      "seed": 1304,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 1401,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 1402,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 1403,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "stricken",
+      "level": 4,
+      "seed": 1404,
+      "assist": "standard",
+      "realism": "expert",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 1501,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 1502,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 1503,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    },
+    {
+      "mission": "convoy",
+      "level": 4,
+      "seed": 1504,
+      "assist": "standard",
+      "realism": "realistic",
+      "world": "standard",
+      "purpose": "development"
+    }
+  ]
+}

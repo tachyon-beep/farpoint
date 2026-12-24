@@ -1,6 +1,7 @@
 import { type V3, add, cross, scale, sub, DEG } from './vec.ts';
 import { PARTS, G0, type PartDef, type Resource } from './parts.ts';
 import type { Universe, Craft, VPart, Vessel } from './types.ts';
+import { engineEffect, grip } from './faults.ts';
 
 export const def = (p: VPart): PartDef => PARTS[p.def];
 
@@ -264,8 +265,14 @@ export function burns(c: Craft, throttle: number, atm: number): Burn[] {
     if (level <= 0) continue;
     const tanks = supply(t, e, en.fuel);
     if (!tanks.length) continue;
-    const mdot = (en.thrust / (en.ispVac * G0)) * level;
-    out.push({ e, d, mdot, thrust: mdot * ispAt(d, atm) * G0, tanks });
+    const mdot = (en.thrust / (en.ispVac * G0)) * level,
+      b: Burn = { e, d, mdot, thrust: mdot * ispAt(d, atm) * G0, tanks };
+    if (e.ail) {
+      const { push, flow } = engineEffect(e.ail);
+      b.mdot *= flow;
+      b.thrust *= push;
+    }
+    out.push(b);
   }
   return out;
 }
@@ -445,7 +452,7 @@ export function authority(
     jets = v.rcs && total(v, 'mono') > 0;
   for (const p of v.parts) {
     const d = PARTS[p.def];
-    if (d.torque && powered && !p.fault) wheel += d.torque;
+    if (d.torque && powered && !p.fault) wheel += p.ail ? d.torque * grip(p.ail) : d.torque;
     if (d.rcs && jets) {
       const k = Math.abs(p.pos[2] - mp.com[2]),
         rad = Math.hypot(p.pos[0] - mp.com[0], p.pos[1] - mp.com[1]);

@@ -11,7 +11,7 @@ import { FAMILIES, prepare, type Limits, ScenarioError } from '../scenarios/engi
 import type { World } from '../missions/types.ts';
 import { type Report, report, track } from '../missions/score.ts';
 import { lint } from '../core/program.ts';
-import { blind, CLASSIC, REALISTIC } from '../core/environment.ts';
+import { blind, CLASSIC, EXPERT, REALISTIC } from '../core/environment.ts';
 import { checkCommand, delayTo, TOOLS, ToolError } from './tools/index.ts';
 
 export const ROLES = ['director', 'pilot', 'navigator', 'engineer', 'scientist', 'observer'] as const;
@@ -64,7 +64,8 @@ export interface LogLine {
   error?: string;
 }
 
-export type RealismName = 'classic' | 'realistic';
+export type RealismName = 'classic' | 'realistic' | 'expert';
+const WORLDS = { classic: CLASSIC, realistic: REALISTIC, expert: EXPERT };
 const RANK = { manual: 0, standard: 1, full: 2 } as const;
 /** Trims numbers to six significant digits so replies stay short; times keep their decimals. */
 const tidy = (_: string, v: unknown): unknown =>
@@ -155,7 +156,7 @@ export class Session {
     if (!def) throw new ToolError(`No mission '${mission}'.`);
     if (!scenario && more.level !== undefined) throw new ToolError(`Mission '${mission}' has no levels; only generated scenarios do.`);
     this.realismChoice = realism;
-    const u = newUniverse(seed, { ...(realism === 'realistic' ? REALISTIC : CLASSIC), ...def.realism }, world === 'shifted');
+    const u = newUniverse(seed, { ...WORLDS[realism], ...def.realism }, world === 'shifted');
     if (more.trial) Object.assign(u.realism, { failures: false, storms: false });
     u.mission = {
       id: mission,

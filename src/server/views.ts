@@ -3,6 +3,8 @@ import { situation } from '../core/operations.ts';
 import { RESOURCES } from '../core/parts.ts';
 import { conicOf, nodeDv } from '../core/planner.ts';
 import { predict } from '../core/predict.ts';
+import { label } from '../core/hazards.ts';
+import { shown } from '../core/instruments.ts';
 import { VARS } from '../core/telemetry.ts';
 import type { Vessel } from '../core/types.ts';
 import { analyse, capacity, crewOf, def, massProps, total } from '../core/vessel.ts';
@@ -24,8 +26,9 @@ export function systemView(s: Session): SystemView {
   };
 }
 const TELEMETRY = Object.keys(VARS).filter((k) => !k.startsWith('target_') && k !== 'node_eta' && k !== 'ut');
-function vesselView(s: Session, v: Vessel): VesselView {
+function vesselView(s: Session, real: Vessel): VesselView {
   const u = s.sim.u,
+    v = shown(real),
     craft = v.kind === 'craft';
   return {
     id: v.id,
@@ -73,7 +76,7 @@ function vesselView(s: Session, v: Vessel): VesselView {
         on: p.on,
         dep: p.dep,
         heat: p.temp / d.maxTemp,
-        fault: p.fault && (p.fault !== 'leak' || p.told) ? p.fault : null,
+        fault: label(p) ?? null,
       };
     }),
     nodes: v.nodes.map((n) => ({ ...n, dv: nodeDv(n) })),
@@ -104,7 +107,8 @@ function vesselView(s: Session, v: Vessel): VesselView {
       : {},
   };
 }
-export function stateView(s: Session): StateView {
+/** Everything the viewer shows, as the instruments give it. Hidden faults are added only for a referee. */
+export function stateView(s: Session, opts: { referee?: boolean } = {}): StateView {
   const u = s.sim.u,
     d = missionOf(u),
     r = report(s.sim);
@@ -154,5 +158,15 @@ export function stateView(s: Session): StateView {
       : null,
     messages: s.messages.slice(-60).map(({ ut, from, role, text }) => ({ ut, from, role, text })),
     frameEnd: s.sim.frameBase + s.sim.frames.length,
+    ...(opts.referee
+      ? {
+          referee: u.vessels.map((v) => ({
+            vessel: v.id,
+            faults: v.parts.flatMap((p) => (p.ail ? [{ part: p.id, cause: p.ail.cause, since: p.ail.since, found: !!p.ail.found }] : [])),
+            resources: Object.fromEntries(RESOURCES.filter((r) => capacity(v, r) > 0).map((r) => [r, total(v, r)])),
+            q: v.q,
+          })),
+        }
+      : {}),
   };
 }

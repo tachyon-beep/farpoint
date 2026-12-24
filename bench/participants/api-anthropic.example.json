@@ -1,0 +1,14 @@
+{
+  "id": "large",
+  "kind": "api",
+  "provider": "anthropic",
+  "model": "MODEL-ID",
+  "maxTokens": 16000,
+  "note": "Fill in model and prices (dollars per million tokens) from the current price list.",
+  "prices": {
+    "input": null,
+    "cachedInput": null,
+    "cacheWrite": null,
+    "output": null
+  }
+}

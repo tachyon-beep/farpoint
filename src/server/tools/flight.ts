@@ -3,13 +3,15 @@ import { angleBetween, DEG, dot, len } from '../../core/vec.ts';
 import { latLonDir } from '../../core/bodies.ts';
 import { compile } from '../../core/expr.ts';
 import { type Autopilot } from '../../core/types.ts';
-import { resetPart } from '../../core/hazards.ts';
+import { resetFor, resetPart } from '../../core/hazards.ts';
+import { isCause, kindOf } from '../../core/faults.ts';
+import { shown, sight } from '../../core/instruments.ts';
 import { def, massProps, topo, total } from '../../core/vessel.ts';
-import { altitude, bodyOf, MODES, noseOf, orbitOf, pitchHeading, relTarget, VARS } from '../../core/telemetry.ts';
+import { altitude, bodyOf, MODES, orbitOf, pitchHeading, relTarget, VARS } from '../../core/telemetry.ts';
 import { nodeAim, act, setAttitude } from '../../core/guidance.ts';
 import { cautions, lint, type Program } from '../../core/program.ts';
 import { fireStage, separate, undock } from '../../core/structure.ts';
-import { command, num, F, bodyBy, brief, vessel, known, fail, pick, N, type Tool } from './shared.ts';
+import { command, num, F, bodyBy, brief, vessel, known, fail, pick, N, suspicion, type Tool } from './shared.ts';
 
 export const flightTools: Record<string, Tool> = {
   set_controls: {
@@ -32,14 +34,14 @@ export const flightTools: Record<string, Tool> = {
         notes: string[] = [];
       if (a.pitch !== undefined || a.heading !== undefined || a.attitude === 'pitch_heading') {
         if (a.attitude && a.attitude !== 'pitch_heading') fail('Give either an attitude mode or pitch/heading, not both.');
-        const now = v.att?.mode === 'pitch_heading' ? v.att : pitchHeading(v.r, noseOf(v));
+        const now = v.att?.mode === 'pitch_heading' ? v.att : pitchHeading(v.r, sight(v));
         setAttitude(v, 'pitch_heading', { pitch: a.pitch ?? now.pitch, heading: a.heading ?? now.heading });
       } else if (a.attitude) {
         if (/target|dock/.test(a.attitude) && !v.target) fail(`'${a.attitude}' needs a target; call set_target first.`);
         if (a.attitude === 'dock' && !v.target?.port) fail("'dock' needs a target port; call set_target with port.");
         if (a.attitude === 'node') {
           setAttitude(v, 'node', { vec: nodeAim(u, v) ?? fail('No node planned.') });
-        } else setAttitude(v, a.attitude, a.attitude === 'hold' ? { vec: noseOf(v) } : {});
+        } else setAttitude(v, a.attitude, a.attitude === 'hold' ? { vec: sight(v) } : {});
       }
       if (v.ap) {
         notes.push(`Autopilot ${v.ap.kind} cancelled.`);
@@ -74,9 +76,15 @@ export const flightTools: Record<string, Tool> = {
     },
   },
   part_action: {
-    desc: 'Operate parts. Actions: legs_down, legs_up, solar_open, solar_close, antennas, chutes (arm all, or only part), cut_chutes, rcs_on, rcs_off, self_right; with part: reset (power cycle a failed antenna, panel, wheel or instrument; one try), activate, shutdown (engine, fuel cell, drill, refinery), deploy, retract, separate (decoupler), undock (port), limit (with value 0-1).',
+    desc: 'Operate parts. Actions: legs_down, legs_up, solar_open, solar_close, antennas, chutes (arm all, or only part), cut_chutes, rcs_on, rcs_off, self_right; with part: reset (power cycle a failed antenna, panel, wheel or instrument; one try; in expert realism state the suspected fault), activate, shutdown (engine, fuel cell, drill, refinery), deploy, retract, separate (decoupler), undock (port), limit (with value 0-1).',
     roles: [...F, 'engineer'],
-    input: z.object({ vessel: vessel.optional(), action: z.string(), part: z.string().optional(), value: num.optional() }),
+    input: z.object({
+      vessel: vessel.optional(),
+      action: z.string(),
+      part: z.string().optional(),
+      value: num.optional(),
+      suspect: z.string().optional().describe('reset in expert realism: suspected fault, see get_guide diagnosis'),
+    }),
     run: (s, a) => {
       const v = a.action === 'antennas' ? pick(s, a.vessel) : command(s, a.vessel, a.action === 'reset'),
         ps = a.part ? v.parts.filter((p) => p.id === a.part || p.id.startsWith(a.part + '#')) : [];
@@ -111,6 +119,14 @@ export const flightTools: Record<string, Tool> = {
           v.rev++;
           break;
         case 'reset':
+          if (s.sim.u.realism.hidden) {
+            if (s.sim.u.mission.sealed) fail('A rehearsal cannot include repairs: undiagnosed parts are treated as healthy there.');
+            const l = need(() => true, 'a part');
+            if (l.length > 1) fail(`Name one part: ${l.map((p) => p.id).join(', ')}.`);
+            const why = suspicion(l[0], a.suspect);
+            if (isCause(why) && !kindOf(why).reset) fail(`A power cycle cannot cure ${why}; crew must repair it outside.`);
+            return { result: resetFor(s.sim, v, l[0], why) };
+          }
           return {
             result: need(known, 'a part with a known fault')
               .map((p) => resetPart(s.sim, v, p))
@@ -192,7 +208,7 @@ export const flightTools: Record<string, Tool> = {
       s.sim.touch(v);
       return {
         queued: { forward: a.forward ?? 0, right: a.right ?? 0, up: a.up ?? 0 },
-        seconds: (len(v.push) * massProps(v).m) / (n * 500),
+        seconds: (len(v.push) * massProps(shown(v)).m) / (n * 500),
         mono: total(v, 'mono'),
       };
     },
@@ -405,7 +421,7 @@ export const flightTools: Record<string, Tool> = {
       const speed = Math.min(a.speed ?? 12, 12);
       v.drive = { lat: a.latitude, lon: a.longitude, speed };
       const d = angleBetween(v.ground!.dir, latLonDir(a.latitude, a.longitude)) * bodyOf(s.sim.u, v).radius;
-      return { distance: d, eta: d / speed, energy_needed: (d / speed) * 1.5, charge: total(v, 'ec') };
+      return { distance: d, eta: d / speed, energy_needed: (d / speed) * 1.5, charge: total(shown(v), 'ec') };
     },
   },
 };

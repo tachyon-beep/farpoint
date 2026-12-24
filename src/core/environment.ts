@@ -2,6 +2,8 @@ import { type V3, add, clamp, len, norm, scale, sub, dot } from './vec.ts';
 import { type Body, bodyAbs } from './bodies.ts';
 import { hash01, rng } from './rng.ts';
 import type { Universe, Vessel } from './types.ts';
+import { kindOf } from './faults.ts';
+import { shown } from './instruments.ts';
 
 export const DAY = 21549;
 /** Switchable departures from the nominal world. */
@@ -13,6 +15,7 @@ export interface Realism {
   loads: boolean;
   engines: boolean;
   comms: boolean;
+  /** Failures show only as deviating readings. Present only when on, so other modes keep their state hashes. */ hidden?: boolean;
 }
 export const CLASSIC: Realism = {
   failures: false,
@@ -24,6 +27,7 @@ export const CLASSIC: Realism = {
   comms: false,
 };
 export const REALISTIC: Realism = { failures: true, lifeSupport: true, storms: true, winds: true, loads: true, engines: true, comms: true };
+export const EXPERT: Realism = { ...REALISTIC, hidden: true };
 
 // ---- Wind and dust ----------------------------------------------------------------
 
@@ -94,16 +98,29 @@ export const activeFlare = (u: Universe, t = u.ut): Flare | null =>
   flares(u)
     .filter((f) => t >= f.start && t < f.end)
     .sort((a, b) => b.level - a.level)[0] ?? null;
-/** Removes everything the caller must not learn from a forecast: failures not yet shown and flares not yet announced. */
+/**
+ * Removes everything the caller must not learn from a forecast: failures not yet shown and flares not yet announced.
+ * The copy starts from what the instruments indicate, with undiagnosed parts healthy.
+ */
 export function blind(u: Universe, weather = true): void {
   u.mission = { ...u.mission, sealed: true };
   u.flares = weather ? flares(u).filter((f) => u.ut < f.end && f.start <= u.ut + DAY) : [];
   u.realism = { ...u.realism, failures: false, storms: false };
-  for (const v of u.vessels)
+  for (const v of u.vessels) {
+    const seen = shown(v);
+    if (seen !== v) {
+      v.q = seen.q;
+      v.parts.forEach((p, i) => {
+        p.res = { ...seen.parts[i].res };
+        if (p.ail && (!p.ail.found || kindOf(p.ail.cause).sensor)) p.ail = undefined;
+      });
+      v.rev++;
+    }
     for (const p of v.parts) {
       p.fate = undefined;
       if (p.fault === 'leak' && !p.told) p.fault = undefined;
     }
+  }
 }
 /** Flares starting within the warning time. */
 export const warnedFlares = (u: Universe, ahead = DAY): Flare[] => flares(u).filter((f) => f.start > u.ut && f.start <= u.ut + ahead);

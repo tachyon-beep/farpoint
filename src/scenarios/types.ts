@@ -11,7 +11,7 @@ export interface Identity {
   level: number;
   seed: number;
   world: World;
-  realism: 'classic' | 'realistic';
+  realism: 'classic' | 'realistic' | 'expert';
 }
 /** What a family needs to lay out one instance; everything random comes from `rnd`. */
 export interface Context extends Identity {

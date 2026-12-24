@@ -19,6 +19,8 @@ import { type Conic, kepler, orbitInfo } from './orbit.ts';
 import type { Craft, SimEvent, Universe, Uplink, Vessel } from './types.ts';
 import { visit, reach, crewOf, burns, consume, def, massProps, topo, total } from './vessel.ts';
 import { agl, airspeed, altitude, bodyOf, noseOf, orbitOf, targetDir } from './telemetry.ts';
+import { attitudeOf, readAll, sight } from './instruments.ts';
+import { has } from './faults.ts';
 import { cool, tick } from './physics.ts';
 import { contact, destroy, newVessel, proximity, separate } from './structure.ts';
 import { cadence, coastLimit, evalOn, guide, startNode } from './guidance.ts';
@@ -40,6 +42,9 @@ export interface AdvanceResult {
   events: SimEvent[];
   samples: Record<string, number>[];
 }
+/** Telemetry records: least spacing, s, and number kept per vessel. */
+const RECORD = 5,
+  RECORDS = 240;
 
 const EMPTY = { id: 'sandbox', assist: 'full' } as unknown as Universe['mission'];
 export function newUniverse(seed: number, realism: Realism = CLASSIC, shifted = false): Universe {
@@ -118,6 +123,8 @@ export class Sim {
   /** Events that became real between two advances and still have to be reported. */
   private backlog: SimEvent[] = [];
   private lastFrame = -1;
+  /** Recent telemetry by vessel, taken at natural steps only. */
+  history = new Map<string, Record<string, number>[]>();
 
   constructor(u: Universe) {
     this.u = u;
@@ -140,6 +147,7 @@ export class Sim {
       putBack(u, kept);
       u.events.length = n;
       this.u = u;
+      for (const l of this.history.values()) while (l.length && l.at(-1)!.ut > u.ut) l.pop();
       Object.assign(this, { anchor, guided, rails, backlog, halt: false });
     };
   }
@@ -392,7 +400,7 @@ export class Sim {
     if (v.att && !v.settled) {
       const d = targetDir(u, v);
       if (!d) return false;
-      if (angleBetween(noseOf(v), d) < 0.009) {
+      if (angleBetween(sight(v), d) < 0.009) {
         v.settled = true;
         return false;
       }
@@ -450,8 +458,12 @@ export class Sim {
       }
     }
     const res = tick(u, v, dt);
-    if (v.ap?.vec) v.ap.vec = sub(v.ap.vec, res.thrustDv);
-    if (u.realism.failures && res.burning) burnFate(this, v);
+    // The flight computer resolves the measured acceleration along the indicated attitude.
+    if (v.ap?.vec) {
+      const q = attitudeOf(v);
+      v.ap.vec = sub(v.ap.vec, q === v.q ? res.thrustDv : qrot(q, qrot(qconj(v.q), res.thrustDv)));
+    }
+    if ((u.realism.failures || u.realism.hidden) && res.burning) burnFate(this, v);
     if (u.realism.loads) {
       loads(this, v, res.q, res.alpha, res.accel, dt);
       if (!u.vessels.includes(v)) return;
@@ -465,7 +477,16 @@ export class Sim {
       );
     for (const c of topo(v).chutes) {
       const ch = def(c).chute!;
-      if (c.used && c.dep === 0 && res.q > 20 && res.q < ch.maxQ * 0.9 && len(airspeed(u, v)) < ch.speed && dot(v.v, v.r) < 0 && !c.fault) {
+      if (
+        c.used &&
+        c.dep === 0 &&
+        res.q > 20 &&
+        res.q < ch.maxQ * 0.9 &&
+        len(airspeed(u, v)) < ch.speed &&
+        dot(v.v, v.r) < 0 &&
+        !c.fault &&
+        !has(c, 'dead_unit')
+      ) {
         c.dep = 1;
         c.limit = 0;
         v.rev++;
@@ -599,12 +620,22 @@ export class Sim {
       );
     }
   }
+  private record(): void {
+    for (const v of this.u.vessels) {
+      if (v.kind !== 'craft') continue;
+      let l = this.history.get(v.id);
+      if (!l) this.history.set(v.id, (l = []));
+      if (l.length && this.u.ut - l.at(-1)!.ut < RECORD) continue;
+      l.push({ ut: this.u.ut, ...readAll(this.u, v) });
+      if (l.length > RECORDS) l.shift();
+    }
+  }
   private frame(force = false): void {
     if (!force && this.u.ut - this.lastFrame < 0.5) return;
     this.lastFrame = this.u.ut;
     this.frames.push({
       ut: this.u.ut,
-      v: this.u.vessels.map((v) => ({ id: v.id, b: v.body, p: v.r, q: v.q, th: v.throttle, g: v.ground ? 1 : 0 })),
+      v: this.u.vessels.map((v) => ({ id: v.id, b: v.body, p: v.r, q: attitudeOf(v), th: v.throttle, g: v.ground ? 1 : 0 })),
     });
     if (this.frames.length > 12000) {
       this.frames.splice(0, 4000);
@@ -719,6 +750,7 @@ export class Sim {
       }
       this.guided = false;
       this.frame();
+      this.record();
       this.watch?.(this);
       if (focus && u.ut >= nextSample - 1e-6 && u.ut > from) row();
       if (u.ut > from && cond?.()) {
@@ -791,7 +823,7 @@ export class Sim {
           if (!(o.period < 43000)) h = Math.min(h, Math.max(1, (0.05 * len(v.r)) / len(v.v)));
         }
       }
-      if (u.realism.failures && v.kind === 'craft') h = Math.min(h, fateTime(v) - u.ut);
+      if ((u.realism.failures || u.realism.hidden) && v.kind === 'craft') h = Math.min(h, fateTime(v, u.ut) - u.ut);
       if (u.realism.lifeSupport && v.parts.some((p) => p.crew.length)) h = Math.min(h, 3600);
       if (v.drive) h = Math.min(h, 10);
       if (v.parts.some((p) => p.on && ((def(p).drill && v.ground) || (def(p).refine && total(v, 'ore') > 0)))) h = Math.min(h, 10);
@@ -869,7 +901,7 @@ export class Sim {
       this.place(v, t);
       if (!v.ground && v.att && v.settled && !v.dead) {
         const d = targetDir(u, v);
-        if (d) v.q = qnorm(qmul(qbetween(noseOf(v), d), v.q));
+        if (d) v.q = qnorm(qmul(qbetween(sight(v), d), v.q));
       }
     }
   }
@@ -910,7 +942,7 @@ export class Sim {
     const { ev } = this.rail(v);
     if (v.att && v.settled && !v.dead) {
       const d = targetDir(u, v);
-      if (d) v.q = qnorm(qmul(qbetween(noseOf(v), d), v.q));
+      if (d) v.q = qnorm(qmul(qbetween(sight(v), d), v.q));
     }
     v.g = 0;
     if (!v.dead) v.w = [0, 0, 0];

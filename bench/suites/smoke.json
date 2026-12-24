@@ -1,0 +1,16 @@
+{
+  "name": "smoke",
+  "about": "Two short fixed missions to try the harness and a participant.",
+  "repeats": 1,
+  "limits": {
+    "turns": 40,
+    "toolCalls": 60,
+    "tokens": 2000000,
+    "dollars": 1,
+    "minutes": 30
+  },
+  "instances": [
+    { "mission": "hop", "seed": 1, "assist": "standard", "realism": "classic", "world": "standard", "purpose": "development" },
+    { "mission": "orbit", "seed": 2, "assist": "standard", "realism": "classic", "world": "standard", "purpose": "development" }
+  ]
+}

@@ -5,6 +5,7 @@ import { orbitInfo, type OrbitInfo } from './orbit.ts';
 import { G0 } from './parts.ts';
 import type { Universe, Vessel } from './types.ts';
 import { burns, capacity, def, massProps, netThrust, topo, total } from './vessel.ts';
+import { actual, shown, thrustRead } from './instruments.ts';
 
 export const bodyOf = (u: Universe, v: Vessel): Body => u.sys.bodies[v.body];
 export const altitude = (u: Universe, v: Vessel): number => len(v.r) - bodyOf(u, v).radius;
@@ -94,8 +95,9 @@ export function portSide(v: Vessel, id: string): 1 | -1 {
  * Height above ground at which full-thrust braking against the surface velocity would stop the vessel,
  * starting now. Negative means it is too late. Point-mass estimate ignoring air.
  */
-export function stopAgl(u: Universe, v: Vessel): number {
-  const b = bodyOf(u, v),
+export function stopAgl(u: Universe, real: Vessel): number {
+  const v = shown(real),
+    b = bodyOf(u, v),
     bs = burns(v, 1, air(b, altitude(u, v)).p / 101325);
   const T = netThrust(bs),
     md = bs.reduce((s, x) => s + x.mdot, 0);
@@ -124,7 +126,7 @@ export function stopAgl(u: Universe, v: Vessel): number {
   return len(r) - b.radius - surfaceHeight(b, norm(toFixed(b, r, u.ut))) - com;
 }
 
-const thrustNow = (u: Universe, v: Vessel, k: number): number => netThrust(burns(v, k, air(bodyOf(u, v), altitude(u, v)).p / 101325));
+const maxThrust = (u: Universe, v: Vessel): number => netThrust(burns(v, 1, air(bodyOf(u, v), altitude(u, v)).p / 101325));
 const grav = (u: Universe, v: Vessel): number => bodyOf(u, v).mu / dot(v.r, v.r);
 const rel = (u: Universe, v: Vessel): { r: V3; v: V3 } => relTarget(u, v) ?? { r: [NaN, 0, 0], v: [NaN, 0, 0] };
 /** Offset of the target port from this vessel's free port, and velocity relative to the target, in vessel axes [right, up, forward]. */
@@ -139,8 +141,8 @@ export function portFrame(u: Universe, v: Vessel): { off: V3; vel: V3 } | null {
 }
 type Var = [describe: string, f: (u: Universe, v: Vessel) => number];
 
-/** Variables available to flight programs and advance conditions. */
-export const VARS: Record<string, Var> = {
+/** Each is computed from the vessel as its instruments show it. */
+const READINGS: Record<string, Var> = {
   __proto__: null as never,
   ut: ['universal time, s', (u) => u.ut],
   met: ['time since launch, s', (u, v) => (v.launched === null ? 0 : u.ut - v.launched)],
@@ -200,6 +202,8 @@ export const VARS: Record<string, Var> = {
   g_force: ['load felt now, g; 0 while coasting', (_, v) => v.g ?? 0],
   supplies: ['kg aboard', (_, v) => total(v, 'supplies')],
   faults: ['number of parts with a known fault', (_, v) => v.parts.filter((p) => p.fault && (p.fault !== 'leak' || p.told)).length],
+  turn_rate: ['deg/s', (_, v) => len(v.w) / DEG],
+  sun_angle: ['deg between nose and star, from an optical sensor', (u, v) => angleBetween(noseOf(actual(v)), sunDir(u, v)) / DEG],
   crew_dose: [
     'highest radiation dose aboard; 4 ill, 8 fatal',
     (u, v) => Math.max(0, ...v.parts.flatMap((p) => p.crew.map((c) => u.crew[c]?.dose ?? 0))),
@@ -207,17 +211,20 @@ export const VARS: Record<string, Var> = {
   flare: ['strength of the solar flare in progress, 0 to 4', (u) => activeFlare(u)?.level ?? 0],
   pressure: ['air pressure, Pa', (u, v) => air(bodyOf(u, v), altitude(u, v)).p],
   mass: ['kg', (_, v) => massProps(v).m],
-  thrust: ['current thrust, N', (u, v) => thrustNow(u, v, v.throttle)],
-  max_thrust: ['thrust at full throttle now, N', (u, v) => thrustNow(u, v, 1)],
-  twr: ['full-throttle thrust to local weight', (u, v) => thrustNow(u, v, 1) / (massProps(v).m * grav(u, v))],
+  // Wrapped, because modules may load in either order.
+  thrust: ['current thrust, N', (u, v) => thrustRead(u, v)],
+  max_thrust: ['thrust at full throttle now, N', maxThrust],
+  twr: ['full-throttle thrust to local weight', (u, v) => maxThrust(u, v) / (massProps(v).m * grav(u, v))],
   gravity: ['local gravity, m/s2', grav],
   throttle: ['0 to 1', (_, v) => v.throttle],
   stage: ['number of stages fired', (_, v) => v.stageNo],
   stages_left: ['stages not yet fired', (_, v) => v.stages.length],
   flameout: [
     '1 if any ignited engine has no propellant',
-    (_, v) => {
-      const l = topo(v).engines.filter((e) => e.on),
+    (_, w) => {
+      // Chamber pressure is gone, whatever the gauges say.
+      const v = actual(w),
+        l = topo(v).engines.filter((e) => e.on),
         b = burns(v, 1, 0);
       return l.some((e) => !b.some((x) => x.e === e)) ? 1 : 0;
     },
@@ -261,6 +268,12 @@ export const VARS: Record<string, Var> = {
     },
   ],
 };
+
+/** Variables available to flight programs and advance conditions, as the instruments give them. */
+export const VARS: Record<string, Var> = Object.assign(
+  Object.create(null),
+  Object.fromEntries(Object.entries(READINGS).map(([k, [d, f]]) => [k, [d, (u: Universe, v: Vessel) => f(u, shown(v))]])),
+);
 
 export const MODES = [
   'sun',

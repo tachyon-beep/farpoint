@@ -7,7 +7,9 @@ import { check, type Design } from '../../core/design.ts';
 import { STOCK } from '../../core/stock.ts';
 import { type Node, type Universe, type Vessel, type VPart } from '../../core/types.ts';
 import { DAY, wind } from '../../core/environment.ts';
-import { appetite, doseRate, RATION, reliability, signalDelay, canObey } from '../../core/hazards.ts';
+import { appetite, doseRate, label, RATION, reliability, signalDelay, canObey } from '../../core/hazards.ts';
+import { causesFor, kits } from '../../core/faults.ts';
+import { actual, shown } from '../../core/instruments.ts';
 import { lockedParts } from '../../missions/campaign.ts';
 import { analyse, capacity, crewOf, def, massProps, total } from '../../core/vessel.ts';
 import { altitude, bodyOf, airspeed, noseOf, orbitOf, pitchHeading, portPose, relTarget, targetDir, VARS } from '../../core/telemetry.ts';
@@ -177,15 +179,17 @@ export function patchView(s: Session, p: Patch): Record<string, unknown> {
 export const path = (s: Session, v: Vessel, nodes = v.nodes, revs = 1): Record<string, unknown>[] =>
   predict(s.sim.u.sys, conicOf(s.sim.u, v), nodes, { revs }).map((p) => patchView(s, p));
 
-/** Compact flight state for one vessel. */
-export function status(s: Session, v: Vessel): Record<string, unknown> {
+/** Compact flight state for one vessel, as its instruments give it. */
+export function status(s: Session, real: Vessel): Record<string, unknown> {
   const u = s.sim.u,
+    v = shown(real),
     b = bodyOf(u, v),
     o = orbitOf(u, v),
     get = (k: string): number => VARS[k][1](u, v),
     mp = massProps(v),
     st = analyse(v, true),
-    pr = powerRates(u, v),
+    // Current is measured directly and shows what any fault does to it.
+    pr = powerRates(u, actual(v)),
     work = v.parts.reduce((n, p) => n + (!p.on ? 0 : def(p).drill && v.ground ? 5 : def(p).refine && total(v, 'ore') > 0 ? 8 : 0), 0),
     dir = targetDir(u, v),
     w = s.sim.where(v);
@@ -253,7 +257,7 @@ export function status(s: Session, v: Vessel): Record<string, unknown> {
     power: { generation: pr.gen, use: pr.use + work, sunlight: v.parts.some((p) => def(p).solar) ? pr.sun : undefined },
     link: v.link.ok ? v.link.via : 'NO SIGNAL',
     crew: crewOf(v),
-    ...careOf(s, v),
+    ...careOf(s, real),
     ...(v.nodes.length ? { nodes: v.nodes.map((n) => ({ ...n, dv: nodeDv(n), eta: n.ut - u.ut })) } : {}),
     ...(v.ap ? { autopilot: `${v.ap.kind}: ${v.ap.phase}` } : {}),
     ...(v.prog
@@ -353,7 +357,24 @@ export const seen = (s: Session, v: Vessel): boolean =>
   s.sim.u.vessels.some(
     (o) => o !== v && o.kind === 'craft' && o.body === v.body && len(sub(o.r, v.r)) < 2000 && (crewOf(o).length > 0 || o.link.ok),
   );
-export const known = (p: VPart): boolean => !!p.fault && (p.fault !== 'leak' || !!p.told);
+export const known = (p: VPart): boolean => label(p) !== undefined;
+/** The fault to be treated: the stated suspicion, or one already known. */
+export function suspicion(p: VPart, said?: string): string {
+  const name = label(p),
+    all = causesFor(def(p)).join(', ') || 'none';
+  if (!said && !name) fail(`State the suspected fault of ${p.id} in suspect. Possible for this part: ${all}. See get_guide diagnosis.`);
+  const why = said ?? name!;
+  return why === name || (causesFor(def(p)) as string[]).includes(why) ? why : fail(`'${why}' cannot occur in ${p.id}. Possible: ${all}.`);
+}
+/**
+ * Lets time pass for a test or repair, then makes the instant reached real, since results are about to change it.
+ * Returns what happened meanwhile.
+ */
+export function spend(s: Session, seconds: number): string[] {
+  const r = s.sim.advance(seconds, { stop: 'none' });
+  s.sim.commit();
+  return r.events.map((e) => `[${e.ut.toFixed(1)}] ${e.type}: ${e.msg}`);
+}
 /** Hazard-related state, present only when relevant. */
 export function careOf(s: Session, v: Vessel): Record<string, unknown> {
   const u = s.sim.u,
@@ -364,8 +385,9 @@ export function careOf(s: Session, v: Vessel): Record<string, unknown> {
     ...(!seen(s, v)
       ? { condition: 'faults unknown: no telemetry, other figures are from tracking; inspect from within 2 km' }
       : bad.length
-        ? { faults: bad.map((p) => `${p.id}: ${p.fault}`) }
+        ? { faults: bad.map((p) => `${p.id}: ${label(p)}`) }
         : {}),
+    ...(u.realism.hidden && v.parts.some((p) => def(p).crew) ? { repair_kits: kits(v) } : {}),
     ...(delay >= 1 ? { signal_delay: delay } : {}),
     ...(who.length && u.realism.lifeSupport
       ? {

@@ -96,6 +96,12 @@ export interface StateView {
   } | null;
   messages: { ut: number; from: string; role: string; text: string }[];
   /** Index one past the newest frame. */ frameEnd: number;
+  /** What the instruments do not tell; only for a referee. */ referee?: {
+    vessel: string;
+    faults: { part: string; cause: string; since: number; found: boolean }[];
+    resources: Record<string, number>;
+    q: Quat;
+  }[];
 }
 /** GET /api/frames?since=N (at most 3000 per reply). `first` is the index of frames[0]. */
 export interface FramesView {

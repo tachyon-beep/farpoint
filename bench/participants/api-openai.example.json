@@ -1,0 +1,17 @@
+{
+  "id": "other",
+  "kind": "api",
+  "provider": "openai",
+  "model": "MODEL-ID",
+  "maxTokens": 16000,
+  "body": {
+    "reasoning_effort": "medium"
+  },
+  "note": "Fill in model and prices (dollars per million tokens). Without a cache write price, repeat the input price.",
+  "prices": {
+    "input": null,
+    "cachedInput": null,
+    "cacheWrite": null,
+    "output": null
+  }
+}

@@ -18,6 +18,8 @@ import {
   total,
 } from './vessel.ts';
 import { targetDir } from './telemetry.ts';
+import { attitudeOf } from './instruments.ts';
+import { has } from './faults.ts';
 
 const SIGMA = 5.67e-8;
 /** Convective heating constant, exaggerated so entry matters at this system's low orbital speeds. */
@@ -155,7 +157,10 @@ export function tick(u: Universe, v: Vessel, dt: number): TickResult {
     cda = f.cda;
   }
   res.q = q;
-  // Attitude control: rate command from pointing error, limited by available torque.
+  for (const p of v.parts)
+    if (has(p, 'stuck_jet') && total(v, 'mono') > 0)
+      tau = add(tau, cross(sub(p.pos, mp.com), [-60 * Math.sin(p.az), 60 * Math.cos(p.az), 0]));
+  // Attitude control: rate command from the indicated pointing error, limited by available torque.
   const au = authority(v, mp, live, q, machLift(speed / a.sound));
   const lat = au.wheel + au.gimbal[0] + au.fin[0] + au.rcs[0],
     lat1 = au.wheel + au.gimbal[1] + au.fin[1] + au.rcs[1],
@@ -164,7 +169,7 @@ export function tick(u: Universe, v: Vessel, dt: number): TickResult {
   let ctl: V3 = [0, 0, 0],
     err = 0;
   if (dirI) {
-    const d = qrot(inv, dirI),
+    const d = qrot(qconj(attitudeOf(v)), dirI),
       s = Math.hypot(d[0], d[1]);
     err = Math.atan2(s, d[2]);
     if (lat > 0) {
@@ -245,6 +250,8 @@ export function tick(u: Universe, v: Vessel, dt: number): TickResult {
   v.stats.maxG = Math.max(v.stats.maxG, res.accel);
   v.stats.maxAlt = Math.max(v.stats.maxAlt, alt);
   heat(v, a, speed, qrot(inv, rel), dt, res);
+  // Burning off mixture heats the engine towards 1500 K.
+  for (const x of live) if (has(x.e, 'mixture_drift')) x.e.temp += (1250 * dt) / 60;
   for (const c of t.chutes) {
     const ch = def(c).chute!;
     if (c.dep === 1 || c.dep === 2) {

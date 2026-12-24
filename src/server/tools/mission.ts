@@ -29,13 +29,13 @@ export const missionTools: Record<string, Tool> = {
     }),
   },
   start_mission: {
-    desc: 'Start a mission, discarding the current one. realism: classic (nominal world) or realistic (failures, weather, life support, radiation, load and engine limits, signal delay). assist sets which tools are allowed: manual, standard (default) or full. seed changes orbital phases of the star system.',
+    desc: 'Start a mission, discarding the current one. realism: classic (nominal world), realistic (failures, weather, life support, radiation, load and engine limits, signal delay) or expert (realistic, but failures show only as deviating readings and must be diagnosed). assist sets which tools are allowed: manual, standard (default) or full. seed changes orbital phases of the star system.',
     roles: ['director'],
     input: z.object({
       mission: z.string(),
       assist: z.enum(['manual', 'standard', 'full']).optional(),
       seed: num.int().optional(),
-      realism: z.enum(['classic', 'realistic']).optional(),
+      realism: z.enum(['classic', 'realistic', 'expert']).optional(),
       level: num.int().min(1).max(5).optional().describe('Difficulty of a generated scenario'),
       world: z.enum(['standard', 'shifted']).optional().describe('shifted: other bodies differ in mass and orbit'),
     }),
@@ -181,7 +181,7 @@ export const missionTools: Record<string, Tool> = {
       }
       return {
         rehearsal: true,
-        note: 'Random part failures and solar flares are not rehearsed; the real flight may differ.',
+        note: `Random part failures and solar flares are not rehearsed; the real flight may differ.${s.sim.u.realism.hidden ? ' The rehearsal starts from what the instruments show and treats undiagnosed parts as healthy.' : ''}`,
         left: s.sim.u.mission.id === 'sandbox' ? 'unlimited' : 12 - s.rehearsals,
         steps: out,
       };

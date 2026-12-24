@@ -7,6 +7,9 @@ import { FAMILIES } from './scenarios/engine.ts';
 import type { Assist, World } from './missions/types.ts';
 import { type RealismName, type Role, ROLES, Session } from './server/session.ts';
 
+// Before the options below are read, because bench has its own.
+if (process.argv[2] === 'bench') process.exit(await (await import('./bench/cli.ts')).bench(process.argv.slice(3)));
+
 const HELP = `farpoint <command>
 
   mcp                 MCP server on stdio. Add --view <port> to watch it in a browser.
@@ -19,11 +22,12 @@ const HELP = `farpoint <command>
   play                Let a model fly: --model <id> --provider anthropic|openai [--base-url <url>]
                       [--team director,navigator,...] [--turns 200] [--repeat 1] [--context-chars 600000]
                       Key: ANTHROPIC_API_KEY or OPENAI_API_KEY
+  bench               Run suites and compare participants; see farpoint bench help
 
 Divided team: serve --divided pilot,navigator,engineer gives each member its own token and view.
               --switching lets one agent take the roles in turn (act_as).
 
-Common options: --mission <id> --assist manual|standard|full --seed <n> --realism classic|realistic --level 1-5 --world standard|shifted --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
+Common options: --mission <id> --assist manual|standard|full --seed <n> --realism classic|realistic|expert --level 1-5 --world standard|shifted --lock --log-dir <dir> (default runs) --port <n> --host <addr> --allow-host <name>`;
 
 const {
   values: o,
@@ -69,7 +73,7 @@ const int = (v: string | undefined, d: number, what: string): number => {
 const assist = (o.assist ?? 'standard') as Assist;
 if (!['manual', 'standard', 'full'].includes(assist)) die('--assist must be manual, standard or full');
 const realism = (o.realism ?? 'classic') as RealismName;
-if (!['classic', 'realistic'].includes(realism)) die('--realism must be classic or realistic');
+if (!['classic', 'realistic', 'expert'].includes(realism)) die('--realism must be classic, realistic or expert');
 if (o.mission && !MISSIONS.some((m) => m.id === o.mission) && !FAMILIES[o.mission])
   die(`Unknown mission '${o.mission}'. Missions: ${MISSIONS.map((m) => m.id).join(', ')}. Scenarios: ${Object.keys(FAMILIES).join(', ')}`);
 if (o.world && !['standard', 'shifted'].includes(o.world)) die('--world must be standard or shifted');

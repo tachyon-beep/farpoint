@@ -1,0 +1,8 @@
+{
+  "id": "my-agent",
+  "kind": "command",
+  "command": ["my-agent", "--mcp", "{url}", "--prompt-file", "{prompt_file}"],
+  "env": [],
+  "dollarsPerEpisode": 0,
+  "note": "Started once per episode (once per member of a divided team) in an empty directory {dir}. It may write usage.json there with input, cached, cacheWrite, output and dollars."
+}

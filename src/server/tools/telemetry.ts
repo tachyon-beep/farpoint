@@ -15,7 +15,8 @@ import {
 } from '../../core/bodies.ts';
 import { compile } from '../../core/expr.ts';
 import { activeFlare, DAY, dustFactor, inShadow, warnedFlares, wind } from '../../core/environment.ts';
-import { loadLimit } from '../../core/hazards.ts';
+import { label, loadLimit } from '../../core/hazards.ts';
+import { CHANNELS, channelsOf, readAll, shown } from '../../core/instruments.ts';
 import { renderMap, renderVessel } from '../render.ts';
 import { stateView, systemView } from '../views.ts';
 import { analyse, def, topo } from '../../core/vessel.ts';
@@ -44,7 +45,8 @@ export const telemetryTools: Record<string, Tool> = {
     reads: true,
     input: z.object({ vessel: vessel.optional() }),
     run: (s, a) => {
-      const v = pick(s, a.vessel),
+      const real = pick(s, a.vessel),
+        v = shown(real),
         t = topo(v);
       return {
         parts: v.parts.map((p) => {
@@ -53,10 +55,51 @@ export const telemetryTools: Record<string, Tool> = {
               .filter(([, x]) => x! > 0)
               .map(([k, x]) => `${k} ${x!.toFixed(1)}`)
               .join(', ');
-          return `${p.id}: ${p.def}${r ? ' [' + r + ']' : ''}${d.engine || d.gen?.fuel || d.drill || d.refine ? (p.on ? ' ON' : ' off') : ''}${d.chute ? ' ' + (p.dep ? ['', 'semi-open', 'open', 'cut'][p.dep] : p.used ? 'armed' : 'packed') : d.deploys ? (p.dep ? ' deployed' : ' stowed') : ''}${p.crew.length ? ' crew: ' + p.crew.join(', ') : ''}${known(p) && seen(s, v) ? ` FAULT: ${p.fault}` : ''}${v.strict && d.engine?.ignitions && d.engine.ignitions < 99 ? ` ignitions ${p.starts ?? 0}/${d.engine.ignitions}` : ''}${p.data.length ? ` data: ${p.data.length}` : ''}${p.temp > 500 ? ` ${p.temp.toFixed(0)} K` : ''}${d.port ? (p.dock ? ` docked to ${v.members?.[v.parts.find((q) => q.id === p.dock!.other)?.own ?? '']?.name ?? 'another vessel'}` : t.kids.get(p.id)!.length && p.at !== 'root' ? '' : ' free port') : ''}`;
+          return `${p.id}: ${p.def}${r ? ' [' + r + ']' : ''}${d.engine || d.gen?.fuel || d.drill || d.refine ? (p.on ? ' ON' : ' off') : ''}${d.chute ? ' ' + (p.dep ? ['', 'semi-open', 'open', 'cut'][p.dep] : p.used ? 'armed' : 'packed') : d.deploys ? (p.dep ? ' deployed' : ' stowed') : ''}${p.crew.length ? ' crew: ' + p.crew.join(', ') : ''}${known(p) && seen(s, real) ? ` FAULT: ${label(p)}` : ''}${v.strict && d.engine?.ignitions && d.engine.ignitions < 99 ? ` ignitions ${p.starts ?? 0}/${d.engine.ignitions}` : ''}${p.data.length ? ` data: ${p.data.length}` : ''}${p.temp > 500 ? ` ${p.temp.toFixed(0)} K` : ''}${d.port ? (p.dock ? ` docked to ${v.members?.[v.parts.find((q) => q.id === p.dock!.other)?.own ?? '']?.name ?? 'another vessel'}` : t.kids.get(p.id)!.length && p.at !== 'root' ? '' : ' free port') : ''}`;
         }),
         stages: v.stages,
         stage_dv: analyse(v, true).map((x) => ({ parts: x.parts, dv_vac: x.dvVac, burn_time: x.burnTime, twr_vac: x.twrVac })),
+      };
+    },
+  },
+  get_telemetry: {
+    desc: `Instrument channels of a vessel: readings now and a table of recent ones. Channels: ${Object.entries(CHANNELS)
+      .map(([k, c]) => k + (c.of ? ':<part>' : ''))
+      .join(', ')}. Name channels to choose them; a name without a part stands for all its parts.`,
+    reads: true,
+    input: z.object({
+      vessel: vessel.optional(),
+      channels: z.array(z.string()).max(40).optional().describe('Default: all now, and none in the table'),
+      rows: num.int().min(1).max(60).optional().describe('Rows of recent history, newest last (default 20)'),
+      since_ut: num.optional().describe('Oldest record wanted'),
+    }),
+    run: (s, a) => {
+      const v = pick(s, a.vessel),
+        u = s.sim.u,
+        all = channelsOf(v);
+      if (!seen(s, v)) fail(`No telemetry from ${v.name}: it is out of contact.`);
+      const names: string[] = (a.channels ?? all).flatMap((c: string) => {
+          const l = all.filter((k) => k === c || k.startsWith(c + ':'));
+          return l.length ? l : fail(`No channel '${c}' on ${v.name}. Channels: ${all.join(', ')}.`);
+        }),
+        now = readAll(u, v),
+        rows = (s.sim.history.get(v.id) ?? []).filter((r) => r.ut >= (a.since_ut ?? 0) && r.ut < u.ut),
+        want = a.rows ?? 20,
+        gap = Math.max(1, Math.ceil(rows.length / want));
+      return {
+        ut: u.ut,
+        readings: Object.fromEntries(names.map((k) => [k, now[k]])),
+        ...(a.channels || a.rows
+          ? {
+              history: [
+                ['ut', ...names].join(','),
+                ...rows
+                  .filter((_, i) => (rows.length - 1 - i) % gap === 0)
+                  .map((r) => [r.ut.toFixed(1), ...names.map((k) => (Number.isFinite(r[k]) ? +r[k].toPrecision(5) : ''))].join(',')),
+              ],
+            }
+          : {}),
+        units: Object.fromEntries([...new Set(names.map((k) => k.split(':')[0]))].map((k) => [k, CHANNELS[k].text])),
       };
     },
   },
