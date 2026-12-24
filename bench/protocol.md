@@ -1,14 +1,14 @@
 # Protocol of the held-out comparison
 
-Fill in every blank (`____`) after screening and commit this file before the first held-out episode. Nothing below may change afterwards.
+Filled in after screening and committed before the first held-out episode. Nothing below may change afterwards, except the section "Outcome" at the end.
 
 ## Question
 
 Does the larger model score higher than the smaller one on the six families of Farpoint, at the levels chosen below?
 
-- Participant A (expected to be better): ____ (file `bench/participants/____.json`)
-- Participant B: ____ (file `bench/participants/____.json`)
-- Simulator version (commit): ____
+- Participant A (expected to be better): gpt-6.2-sol, medium effort (file `bench/participants/gpt-6.2-sol.json`)
+- Participant B: gpt-6-luna, medium effort (file `bench/participants/gpt-6-luna.json`)
+- Simulator version: the commit that adds these values
 
 ## Endpoint and unit
 
@@ -27,10 +27,10 @@ Does the larger model score higher than the smaller one on the six families of F
 | Held-out          | 6 families x 8                             | held-out, played once | `bench/suites/final.json`  |
 | Teams             | 8 instances x 3 arrangements               | held-out, played once | `bench/suites/teams.json`  |
 
-- Deviation of the paired differences in screening: ____ points. Its upper 80% limit: ____ points.
-- Difference the held-out run can detect with 80% probability at that limit: ____ points. (At a deviation of 40 it is about 16.6.)
+- Deviation of the paired differences at the chosen levels: 35.4 points (24 instances from both screenings). Its upper 80% limit: 41.9 points.
+- Difference the held-out run can detect with 80% probability at that limit: 17.3 points. (At a deviation of 40 it is about 16.6.)
 
-Both numbers are printed by `farpoint bench report` for the screening run.
+`farpoint bench report` prints both for a single run; here two runs were pooled with the same formulas.
 
 ## Rule for levels
 
@@ -44,18 +44,18 @@ A family that moves is screened once more on new development seeds. There is one
 
 | Family     | Mean A at level 4 | Mean B at level 4 | Level chosen | Mean A after retune | Mean B after retune |
 | ---------- | ----------------- | ----------------- | ------------ | ------------------- | ------------------- |
-| tanker     | ____              | ____              | ____         | ____                | ____                |
-| castaways  | ____              | ____              | ____         | ____                | ____                |
-| prospector | ____              | ____              | ____         | ____                | ____                |
-| shield     | ____              | ____              | ____         | ____                | ____                |
-| stricken   | ____              | ____              | ____         | ____                | ____                |
-| convoy     | ____              | ____              | ____         | ____                | ____                |
+| tanker     | 39.6              | 8.4               | 4            | -                   | -                   |
+| castaways  | 72.8              | 0.0               | 4            | -                   | -                   |
+| prospector | 85.5              | 18.3              | 5            | 81.3                | 51.3                |
+| shield     | 83.5              | 0.0               | 4            | -                   | -                   |
+| stricken   | 88.7              | 62.7              | 5            | 42.4                | 70.5                |
+| convoy     | 100.0             | 16.6              | 5            | 97.9                | 44.9                |
 
 After levels are set, `farpoint bench check bench/suites/final.json --level <family>=<level> --write` replaces seeds for which the scenario is not offered. It shows nothing else about a held-out instance.
 
 ## Gates
 
-- **C, spread (screening):** in at least 4 of 6 families at the chosen level, A averages below 85 and leads B by at least 15 points. Result: ____. If it still fails after the retune, the ceiling is reported plainly.
+- **C, spread (screening):** in at least 4 of 6 families at the chosen level, A averages below 85 and leads B by at least 15 points. Result: passed, 4 of 6 (tanker, castaways, prospector, shield). `convoy` stays at the ceiling for A at level 5, and in `stricken` B did better than A on four instances. Neither is acted on. If it still fails after the retune, the ceiling is reported plainly.
 - **D, discrimination (held-out):** the 95% interval of the primary endpoint lies above zero. If not, the comparison is reported as inconclusive together with the detectable difference. The result stands either way.
 
 Gate C can pass by chance with four instances per family. Only gate D supports a claim.
@@ -71,10 +71,24 @@ Gate C can pass by chance with four instances per family. Only gate D supports a
 
 ## Limits
 
-Those in the suite file, the same for every participant and for a whole team together. Spending of the run: ____ dollars at most. If it does not suffice, the team comparison is dropped first.
+Those in the suite file, the same for every participant and for a whole team together. Spending of all runs together: 200 dollars at most, of which 85 were spent on screening. If it does not suffice, the team comparison is dropped first.
+
+## Changes to the simulator after screening
+
+Screening is also where faults come to light. These were repaired before the held-out run; all concern what screening showed, none a held-out instance:
+
+- Between the first and the second screening: a vessel that comes down on another now destroys both (five ships had landed on one spot), burns already begun are left out of predicted paths, and `get_trajectory` accepts the present body.
+- After the second screening: a crewed ship that runs out of charge raises an alarm. One loss of A in `stricken` happened without it.
+- Seeds for which the reference solution no longer works were replaced without being played.
+
+One team seed was opened during code review and replaced.
 
 ## What the result will not show
 
 - It speaks about these two participants, these six families, these levels and settings.
 - The reference solution flies with full assistance, so a score of 60 does not mean equal effort.
 - Eight instances per team arrangement can show only very large effects.
+
+## Outcome
+
+To be added after the held-out run.
