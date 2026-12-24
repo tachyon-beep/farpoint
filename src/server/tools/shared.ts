@@ -177,7 +177,13 @@ export function patchView(s: Session, p: Patch): Record<string, unknown> {
   };
 }
 export const path = (s: Session, v: Vessel, nodes = v.nodes, revs = 1): Record<string, unknown>[] =>
-  predict(s.sim.u.sys, conicOf(s.sim.u, v), nodes, { revs }).map((p) => patchView(s, p));
+  // A burn that has begun is no longer ahead of the vessel.
+  predict(
+    s.sim.u.sys,
+    conicOf(s.sim.u, v),
+    nodes.filter((n) => n.ut >= s.sim.u.ut),
+    { revs },
+  ).map((p) => patchView(s, p));
 
 /** Compact flight state for one vessel, as its instruments give it. */
 export function status(s: Session, real: Vessel): Record<string, unknown> {

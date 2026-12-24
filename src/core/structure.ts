@@ -337,6 +337,28 @@ export function contact(sim: Sim, v: Vessel): void {
     const height = tipped ? topo(v).maxR : mp.com[2] - topo(v).bottomZ;
     const rot = qconj(qaxis([0, 0, 1], sim.angle(b)));
     v.ground = { dir, rad: b.radius + surfaceHeight(b, dir) + height, q: qnorm(qmul(rot, q)), splash: water, tipped };
+    // Two vessels cannot stand in the same place.
+    const under = u.vessels.find(
+      (o) =>
+        o !== v &&
+        o.kind === 'craft' &&
+        o.body === v.body &&
+        o.ground &&
+        len(sub(scale(o.ground.dir, v.ground!.rad), scale(dir, v.ground!.rad))) < topo(o).maxR + topo(v).maxR,
+    );
+    if (under) {
+      for (const [x, y] of [
+        [v, under],
+        [under, v],
+      ] as const)
+        destroy(
+          sim,
+          x,
+          x.parts.map((p) => p.id),
+          x === v ? `came down on ${y.name}` : `${y.name} came down on it`,
+        );
+      return;
+    }
     v.w = [0, 0, 0];
     v.throttle = 0;
     v.push = null;

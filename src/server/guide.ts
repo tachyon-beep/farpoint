@@ -105,6 +105,7 @@ From an 80 km orbit of Tellus: ${fares(u)}.`,
     () => `ENTRY AT TELLUS: periapsis 25-40 km; drop everything below the heat shield; hold surface_retrograde so the shield leads; arm parachutes. Then advance until landed == 1. Parachutes stay packed above 350 m/s (drogues 900) or their dynamic-pressure limit, open partially, then fully 1000 m above ground (drogues 2500 m).
 WHERE IT LANDS: from an 85-90 km orbit, a burn to a 28 km periapsis lands about 130-140 degrees of longitude downrange with a bare capsule. predict_landing {after_nodes:true} (standard assist) rehearses the entry with drag before you commit.
 A crewed capsule without a shield does not survive orbital entry. Deployed solar panels tear off above 3 kPa.
+ROOM: a vessel that comes down on another destroys both; keep landings at one site about 10 m apart, in the air as well.
 LANDING SITES: get_body {body, latitude, longitude, range} lists the gentlest spots. A tidally locked moon always shows its longitude_facing_parent side; only that half has direct contact.
 AIRLESS LANDING: lower periapsis so the path meets the ground, hold surface_retrograde, legs_down, and brake when stop_agl approaches a margin (stop_agl is where a full-thrust braking burn started now would end). Example program:
 {"phases":[

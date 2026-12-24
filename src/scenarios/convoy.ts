@@ -45,6 +45,7 @@ export const convoy: Family = {
       grounded: true,
       brief: `${n} uncrewed freighters (${ids.join(', ')}) are falling past Luma and will reach periapsis within minutes of each other. Each carries ${CARGO} kg of supplies for a base. Land as much of it as you can upright and close to the landing area given in the briefing data (site_latitude, site_longitude). Cargo on the spot counts in full, at ${half / 1000} km half, at ${(3 * half) / 1000} km a quarter. No launches are possible, and a freighter that neither lands nor enters orbit on this pass flies away.`,
       hints: [
+        'Ships that touch each other, in the air or on the ground, are lost: give each its own spot, about 10 m apart.',
         'All vessels move whenever time advances: prepare every ship before the first periapsis.',
         'Luma hides part of the pass from mission control: no contact there. Programs and armed node burns continue there.',
         'Propellant covers a capture, a landing and a modest change of plan. The earlier a correction is made, the less it costs.',

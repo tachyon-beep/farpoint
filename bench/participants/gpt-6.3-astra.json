@@ -1,0 +1,16 @@
+{
+  "id": "gpt-6.3-astra",
+  "kind": "api",
+  "provider": "openai",
+  "model": "gpt-6.3-astra",
+  "maxTokens": 25000,
+  "body": { "reasoning": { "effort": "medium" } },
+  "note": "Standard prices from developers.openai.com, checked 2026-12-24; check again before a paid run.",
+  "prices": {
+    "input": 8,
+    "cachedInput": 0.4,
+    "cacheWrite": 10,
+    "output": 40,
+    "long": { "over": 272000, "input": 16, "cachedInput": 0.8, "cacheWrite": 20, "output": 60 }
+  }
+}

@@ -1,3 +1,5 @@
+import { spin, surfaceHeight, toInertial } from '../src/core/bodies.ts';
+import { cross, norm, qbetween, scale } from '../src/core/vec.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { missionOf } from '../src/missions/registry.ts';
@@ -188,4 +190,32 @@ test('an asteroid passing a moon is judged by the orbit it returns to, and forec
   assert.ok(m.measure!.value(s.sim) < 1e5);
   const seen = open('shield').rehearsalCopy().sim.u.vessels[0].parts[0].res.ore;
   assert.equal(seen, 130000);
+});
+
+test('two vessels cannot stand in the same place', () => {
+  const s = open('convoy', { level: 1 }),
+    [a, b] = s.sim.u.vessels,
+    luma = s.sim.u.sys.bodies.luma,
+    drop = (v: typeof a, metres: number): void => {
+      const angle = metres / luma.radius,
+        spot = norm([Math.cos(angle), Math.sin(angle), 0]),
+        dir = toInertial(luma, spot, s.sim.u.ut),
+        r = luma.radius + surfaceHeight(luma, spot) + 4;
+      Object.assign(v, { r: scale(dir, r), q: qbetween([0, 0, 1], dir), v: cross(spin(luma), scale(dir, r)), att: null, prog: null });
+      for (const p of v.parts) if (p.def === 'leg-m') p.dep = 1;
+      s.sim.commit();
+      s.sim.touch(v);
+      ok(s, 'advance', { seconds: 20, vessel: v.id, stop_on: 'none' });
+    };
+  drop(a, 0);
+  assert.ok(a.ground || s.sim.u.vessels.find((v) => v.id === a.id)!.ground);
+  drop(
+    s.sim.u.vessels.find((v) => v.id === b.id)!,
+    1,
+  );
+  assert.deepEqual(
+    s.sim.u.vessels.filter((v) => v.kind === 'craft').map((v) => [v.id, v.ground?.dir, v.r]),
+    [],
+  );
+  assert.match(s.call('get_events', {}).text, /came down on/);
 });

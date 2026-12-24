@@ -118,12 +118,10 @@ export const telemetryTools: Record<string, Tool> = {
       const out: Record<string, unknown> = { ut: u.ut, trajectory: path(s, v, v.nodes, a.revolutions ?? 3), nodes: v.nodes };
       if (a.target_body) {
         const b = bodyBy(s, a.target_body) ?? fail(`No body '${a.target_body}'.`);
+        if (b.id === v.body) return { ...out, note: `${v.name} is already near ${b.name}; the trajectory above starts there.` };
         if (!b.parent) fail('The star has no approach distance.');
         const last = v.nodes.length ? v.nodes[v.nodes.length - 1].ut : u.ut,
-          r =
-            b.id === v.body
-              ? fail(`Already in the sphere of influence of ${b.name}.`)
-              : assess(u, conicOf(u, v), v.nodes, { ut: last + 5.001, prograde: 0, normal: 0, radial: 0 }, { body: b.id });
+          r = assess(u, conicOf(u, v), v.nodes, { ut: last + 5.001, prograde: 0, normal: 0, radial: 0 }, { body: b.id });
         out.approach = r.patch
           ? { enters: b.id, periapsis_km: km(r.patch.o.pe - b.radius), ut: r.patch.conic.t }
           : { misses_by_km: Number.isFinite(r.miss) ? km(r.miss) : null, soi_radius_km: km(b.soi) };
